@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Trading Desk Tasks</title>
+<meta name="claude:search" content="A Hebrew task board for a small team building an automated day-trading system. It lists every task by phase with its owner, what it depends on and what it unblocks, and a ready prompt to start each task in Claude Code. Team members mark tasks as started or done and everyone sees the progress. A project tracker or kanban-style roadmap.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one column. A sticky bar with overall progress, a short "how to use", a person filter,
+   then one section per phase. Each task is a row whose state (blocked / ready / in work / done)
+   is computed from the tasks it depends on. */
+:root {
+  --bg: #f3f5f8; --surface: #ffffff; --sunk: #eceff4;
+  --fg: #14171c; --muted: #5c6470; --line: rgba(20, 23, 28, 0.1);
+  --accent: #0b63ce; --accent-soft: rgba(11, 99, 206, 0.1);
+  --amit: #0b63ce; --rules: #0b7a75; --research: #7a3fb8;
+  --ready: #17803d; --ready-soft: rgba(23, 128, 61, 0.12);
+  --doing: #9a5b00; --doing-soft: rgba(230, 150, 0, 0.18);
+  --blocked: #5c6470; --blocked-soft: rgba(92, 100, 112, 0.13);
+  --bar: rgba(243, 245, 248, 0.8);
+  --shadow: 0 1px 2px rgba(20, 23, 28, 0.04), 0 6px 20px rgba(20, 23, 28, 0.05);
+  --font: "Heebo", -apple-system, BlinkMacSystemFont, "Segoe UI", "Arial Hebrew", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d0f12; --surface: #181b20; --sunk: #22262d;
+    --fg: #f1f3f6; --muted: #a0a8b4; --line: rgba(255, 255, 255, 0.12);
+    --accent: #5aa6ff; --accent-soft: rgba(90, 166, 255, 0.16);
+    --amit: #5aa6ff; --rules: #3cc9c1; --research: #be92f2;
+    --ready: #45d07a; --ready-soft: rgba(69, 208, 122, 0.16);
+    --doing: #ffb84a; --doing-soft: rgba(255, 184, 74, 0.18);
+    --blocked: #a0a8b4; --blocked-soft: rgba(160, 168, 180, 0.16);
+    --bar: rgba(13, 15, 18, 0.78); --shadow: 0 0 0 1px rgba(255, 255, 255, 0.06);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d0f12; --surface: #181b20; --sunk: #22262d;
+  --fg: #f1f3f6; --muted: #a0a8b4; --line: rgba(255, 255, 255, 0.12);
+  --accent: #5aa6ff; --accent-soft: rgba(90, 166, 255, 0.16);
+  --amit: #5aa6ff; --rules: #3cc9c1; --research: #be92f2;
+  --ready: #45d07a; --ready-soft: rgba(69, 208, 122, 0.16);
+  --doing: #ffb84a; --doing-soft: rgba(255, 184, 74, 0.18);
+  --blocked: #a0a8b4; --blocked-soft: rgba(160, 168, 180, 0.16);
+  --bar: rgba(13, 15, 18, 0.78); --shadow: 0 0 0 1px rgba(255, 255, 255, 0.06);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 5rem; }
+body { background: var(--bg); color: var(--fg); font: 400 1rem/1.6 var(--font); direction: rtl; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.en { direction: ltr; unicode-bidi: isolate; }
+.num { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+
+.wrap { max-width: 54rem; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+
+.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 9; background: var(--bar);
+       -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px);
+       border-bottom: 1px solid var(--line); }
+.bar .wrap { display: flex; align-items: center; gap: 1rem; padding-block: 0.65rem; }
+.brand { font-weight: 600; white-space: nowrap; }
+.overall { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 0.6rem; }
+.overall span { font-size: 0.82rem; color: var(--muted); white-space: nowrap; }
+.track { width: 8rem; max-width: 30vw; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.fill { height: 100%; background: var(--ready); border-radius: 3px; transform-origin: right center; transform: scaleX(0); transition: transform 400ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+.hero { padding-block: 2.6rem 1.2rem; }
+.eyebrow { margin: 0 0 0.3rem; color: var(--muted); font-size: 0.9rem; font-weight: 500; }
+h1 { margin: 0 0 0.7rem; font-size: clamp(1.9rem, 5.5vw, 2.9rem); line-height: 1.12; letter-spacing: -0.01em; font-weight: 700; text-wrap: balance; }
+.lede { margin: 0; max-width: 38rem; font-size: 1.12rem; color: var(--muted); }
+
+.notice { margin: 1rem 0 0; padding: 0.7rem 0.95rem; border-radius: 12px; background: var(--doing-soft); color: var(--fg); font-size: 0.93rem; }
+
+.how { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8rem; margin: 1.4rem 0 0; padding: 0; list-style: none; counter-reset: how; }
+.how li { counter-increment: how; background: var(--surface); border-radius: 16px; padding: 1rem 1.05rem; box-shadow: var(--shadow); min-width: 0; }
+.how li::before { content: counter(how); display: grid; place-items: center; width: 1.7rem; height: 1.7rem; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 0.9rem; margin-bottom: 0.5rem; }
+.how b { display: block; font-weight: 600; }
+.how span { color: var(--muted); font-size: 0.93rem; }
+
+h2 { margin: 0; font-size: 1.3rem; line-height: 1.25; font-weight: 700; text-wrap: balance; }
+.block { margin-top: 2.2rem; }
+.block > p.sub { margin: 0.25rem 0 0.9rem; color: var(--muted); font-size: 0.95rem; }
+
+.people { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8rem; }
+.person { background: var(--surface); border-radius: 16px; padding: 1rem 1.05rem; box-shadow: var(--shadow); min-width: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.person h3 { margin: 0; font-size: 1.02rem; font-weight: 600; display: flex; align-items: center; gap: 0.45rem; }
+.dot { flex: none; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: currentColor; }
+.o-amit { color: var(--amit); } .o-rules { color: var(--rules); } .o-research { color: var(--research); }
+.person h3 span:last-child { color: var(--fg); }
+.person p { margin: 0; color: var(--muted); font-size: 0.9rem; }
+.person .who { font-size: 0.9rem; font-weight: 500; color: var(--fg); min-height: 1.4rem; }
+.counts { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: auto; padding-top: 0.4rem; }
+
+.pill { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.78rem; font-weight: 600; line-height: 1; padding: 0.3rem 0.6rem; border-radius: 999px; white-space: nowrap; }
+.s-ready { background: var(--ready-soft); color: var(--ready); }
+.s-doing { background: var(--doing-soft); color: var(--doing); }
+.s-blocked { background: var(--blocked-soft); color: var(--blocked); }
+.s-done { background: transparent; color: var(--ready); box-shadow: inset 0 0 0 1.5px var(--ready); }
+.owner { background: var(--sunk); }
+
+button { font: inherit; cursor: pointer; }
+.btn { border: 0; border-radius: 999px; padding: 0.42rem 0.95rem; font-size: 0.88rem; font-weight: 600; background: var(--sunk); color: var(--fg); transition: transform 100ms ease-out, background-color 150ms ease; }
+.btn:active { transform: scale(0.96); }
+.btn.primary { background: var(--accent); color: #fff; }
+:root[data-theme="dark"] .btn.primary { color: #06121f; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .btn.primary { color: #06121f; } }
+.btn.ok { background: var(--ready-soft); color: var(--ready); }
+.btn.ghost { background: transparent; color: var(--muted); padding-inline: 0.5rem; }
+.btn[disabled] { opacity: 0.5; cursor: default; }
+
+.filters { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 2.9rem); z-index: 8; background: var(--bg); padding-block: 0.7rem; margin-top: 2rem; display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; border-bottom: 1px solid var(--line); }
+.chip { border: 0; border-radius: 999px; padding: 0.4rem 0.9rem; font-size: 0.88rem; font-weight: 500; background: var(--surface); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line); }
+.chip[aria-pressed="true"] { background: var(--fg); color: var(--bg); box-shadow: none; }
+.filters .sep { flex: 1; }
+
+.phase { margin-top: 1.8rem; }
+.phase-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.8rem; margin-bottom: 0.6rem; }
+.phase-head .k { color: var(--muted); font-size: 0.85rem; font-weight: 600; }
+.phase-head .p { margin-inline-start: auto; color: var(--muted); font-size: 0.85rem; }
+.phase-desc { margin: 0 0 0.7rem; color: var(--muted); font-size: 0.95rem; max-width: 40rem; }
+.tasks { background: var(--surface); border-radius: 18px; box-shadow: var(--shadow); overflow: hidden; }
+.task { padding: 1rem 1.15rem; border-top: 1px solid var(--line); display: grid; gap: 0.5rem; min-width: 0; scroll-margin-top: 7rem; }
+.task:first-child { border-top: 0; }
+.task.is-done .t-title { color: var(--muted); }
+.task.flash { animation: flash 1.2s ease-out; }
+@keyframes flash { from { background: var(--accent-soft); } to { background: transparent; } }
+.t-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; }
+.t-num { font: 500 0.82rem var(--mono); color: var(--muted); }
+.t-title { margin: 0; font-size: 1.05rem; font-weight: 600; line-height: 1.35; flex: 1 1 14rem; min-width: 0; }
+.t-what { margin: 0; color: var(--fg); font-size: 0.95rem; }
+.t-done { margin: 0; color: var(--muted); font-size: 0.9rem; }
+.t-done b { font-weight: 600; color: var(--fg); }
+.deps { display: grid; gap: 0.3rem; font-size: 0.88rem; }
+.deps .row { display: flex; flex-wrap: wrap; gap: 0.3rem 0.4rem; align-items: baseline; }
+.deps .lbl { color: var(--muted); font-weight: 500; white-space: nowrap; }
+.dep { border: 0; background: var(--sunk); color: var(--muted); border-radius: 8px; padding: 0.15rem 0.5rem; font-size: 0.84rem; text-align: start; max-width: 100%; }
+.dep.met { color: var(--ready); }
+.dep.unmet { color: var(--doing); }
+.t-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.t-by { color: var(--muted); font-size: 0.84rem; }
+details.prompt { font-size: 0.86rem; }
+details.prompt summary { cursor: pointer; color: var(--muted); width: fit-content; }
+details.prompt pre { margin: 0.5rem 0 0; padding: 0.8rem 0.9rem; background: var(--sunk); border-radius: 12px; font: 0.82rem/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; direction: ltr; text-align: left; }
+.empty { padding: 1.4rem 1.15rem; color: var(--muted); }
+footer { margin-top: 2.5rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.85rem; }
+
+@media (max-width: 44rem) {
+  .how, .people { grid-template-columns: 1fr; }
+  .overall span { display: none; }
+  .filters { top: calc(env(safe-area-inset-top, 0px) + 2.7rem); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, .task.flash { transition-duration: 0.01ms !important; animation: none !important; }
+}
+
+.passrow { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 0.9rem; padding: 0.9rem 1.05rem; background: var(--surface); border-radius: 16px; box-shadow: var(--shadow); }
+.passrow label { font-weight: 600; }
+.passrow input { font: inherit; padding: 0.4rem 0.7rem; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); min-width: 0; flex: 1 1 10rem; max-width: 16rem; }
+
+/* published as a whole document: what the old publisher's skeleton used to add */
+:root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+body { margin: 0; }
+[hidden] { display: none !important; }
+img { max-width: 100%; }
+
+.conn { display: flex; align-items: flex-start; gap: 0.55rem; margin: 1rem 0 0; padding: 0.65rem 0.9rem; border-radius: 12px; background: var(--blocked-soft); color: var(--fg); font-size: 0.93rem; }
+.conn .cdot { flex: none; width: 0.6rem; height: 0.6rem; border-radius: 50%; margin-top: 0.45rem; background: var(--blocked); }
+.conn.is-live { background: var(--ready-soft); } .conn.is-live .cdot { background: var(--ready); }
+.conn.is-warn { background: var(--doing-soft); } .conn.is-warn .cdot { background: var(--doing); }
+.start { background: var(--surface); border-radius: 18px; padding: 1.2rem 1.25rem; box-shadow: var(--shadow); margin-top: 1.4rem; display: grid; gap: 0.6rem; min-width: 0; }
+.start p { margin: 0; color: var(--muted); font-size: 0.97rem; max-width: 42rem; }
+.person .role { font-weight: 500; color: var(--fg); }
+.person .btn { align-self: flex-start; }
+</style>
+</head>
+<body>
+
+<div class="bar"><div class="wrap">
+  <span class="brand"><span class="en">Trading Desk</span> · לוח משימות</span>
+  <div class="overall" aria-live="polite"><span id="overallLabel"></span><div class="track" aria-hidden="true"><div class="fill" id="overallFill"></div></div></div>
+</div></div>
+
+<div class="wrap">
+  <header class="hero">
+    <p class="eyebrow">בונים את בוט המסחר היומי</p>
+    <h1>מי בונה מה, ובאיזה סדר</h1>
+    <p class="lede">כל המשימות מהיום ועד מסחר אמיתי. לכל משימה כתוב של מי היא, מה צריך לקרות לפניה, מה היא פותחת, ופרומפט מוכן שמתחיל אותה ב-<span class="en">Claude</span>.</p>
+    <p class="conn" id="conn"><span class="cdot"></span><span id="connText"></span></p>
+    <p class="notice" id="notice" hidden></p>
+  </header>
+
+  <section class="start" aria-labelledby="start-h">
+    <h2 id="start-h">מתחילים מכאן: פרומפט אחד שמקים הכל</h2>
+    <p>פעם אחת, במחשב שלכם: פותחים את אפליקציית <span class="en">Claude</span>, לשונית <span class="en">Code</span>, סשן חדש, ומדביקים. <span class="en">Claude</span> מוריד את הפרויקט, בודק שהכל עובד, ונשאר הסשן המתאם שלכם: הוא מראה מה אפשר להתחיל, פותח סשן חדש לכל משימה, וכל משימה פותחת לעצמה סשן בדיקה.</p>
+    <div class="t-actions"><button class="btn primary" id="startCopy" type="button">העתק את פרומפט ההתחלה</button></div>
+    <details class="prompt"><summary>הצג את הפרומפט</summary><pre id="startPre"></pre></details>
+  </section>
+
+  <ol class="how">
+    <li><b>בוחרים משימה ירוקה</b><span>מסננים לפי השם שלכם. "אפשר להתחיל" אומר שכל מה שצריך לפניה כבר נעשה.</span></li>
+    <li><b>סשן חדש לכל משימה</b><span>כותבים לסשן המתאם שלכם <span class="en">start task 18</span>, והוא פותח סשן חדש בשם <span class="en">Task #18</span>. אפשר גם להעתיק את הפרומפט של המשימה לסשן חדש בעצמכם. ואז לוחצים כאן "התחלתי".</span></li>
+    <li><b>בדיקה, ואז מסמנים</b><span>לפני שמגישים, <span class="en">Claude</span> פותח מתוך סשן המשימה סשן בדיקה נפרד בשם <span class="en">Review #18</span>, ומתקן מה שנמצא. כשהמשימה גמורה לוחצים "סיימתי".</span></li>
+  </ol>
+
+  <section class="block" id="me" aria-labelledby="people-h">
+    <h2 id="people-h">מי עושה מה</h2>
+    <p class="sub">עמית בונה את הצד הטכני, רועי אחראי על החוקים והאסטרטגיה, ויובל על המחקר והבדיקות. לחצו "זה אני" על הכרטיס שלכם, כדי שכולם יראו מי עובד על מה.</p>
+    <div class="people" id="people"></div>
+    <form class="passrow" id="passForm" hidden>
+      <label for="passInput">קוד הצוות</label>
+      <input id="passInput" type="password" autocomplete="off" placeholder="מקבלים מעמית">
+      <button class="btn primary" type="submit">שמור</button>
+      <span class="t-by" id="passMsg" aria-live="polite"></span>
+    </form>
+  </section>
+
+  <div class="filters" id="filters" role="group" aria-label="סינון משימות"></div>
+  <main id="phases"></main>
+
+  <footer>המקור הטכני של כל משימה הוא ה-<span class="en">issue</span> שלה ב-<span class="en">GitHub</span>. הלוח הזה מראה את הסדר, התלויות והפרומפטים. זה לא ייעוץ השקעות.</footer>
+</div>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+(function () {
+  'use strict';
+  var REPO = 'https://github.com/amitsingler-pixel/trading-desk';
+  var DESIGN = 'docs/superpowers/specs/2026-12-02-trading-desk-design.md';
+
+  var OWNERS = {
+    amit: { label: 'עמית', sub: 'הצד הטכני', desc: 'מנוע, מסד נתונים, ברוקר, תזמונים, דשבורד, בדיקת כל שינוי בקוד.' },
+    rules: { label: 'רועי', sub: 'חוקים ואסטרטגיה', desc: 'ספר החוקים: אילו מניות, אילו עסקאות, המגבלות, ומתי עוברים לכסף אמיתי.' },
+    research: { label: 'יובל', sub: 'מחקר ובדיקות', desc: 'רשימת המעקב, בדיקת החדשות והדוחות, ניסוח ההתראות, בדיקת הדשבורד, סקירה שבועית.' }
+  };
+
+  var PHASES = [
+    { id: 0, name: 'מתחילים', desc: 'כולם מחוברים, מכירים את הסוכנים, והכללים שמגינים על הכסף במקום.' },
+    { id: 1, name: 'הוכחה', desc: 'בודקים שהתשתית החינמית באמת עובדת: נתוני שוק, זמני ריצה, חשבון תרגול.' },
+    { id: 2, name: 'מנוע בכסף דמה', desc: 'השותפים קובעים את חוקי המסחר, עמית בונה את המנוע, והדסק מתחיל לסחור לבד בכסף דמה.' },
+    { id: 3, name: 'דשבורד', desc: 'דף אחד שבו שלושתכם רואים איתותים, עסקאות, תוצאות ובקרות.' },
+    { id: 4, name: 'תקופת כסף דמה', desc: 'שבועות של מסחר בכסף דמה, סקירה שבועית, וכיוון החוקים לפי התוצאות.' },
+    { id: 5, name: 'כסף אמיתי', desc: 'רק אחרי שהקריטריונים שקבעתם מראש התקיימו, ורק בהחלטה של שלושתכם.' }
+  ];
+
+  /* n = GitHub issue number. k: decide | build | check | manual. d = issues that must be done first. */
+  var TASKS = [
+    { n: 1, ph: 0, o: ['rules', 'research'], k: 'check', d: [], t: 'לעבור על מדריך ההצטרפות ולהריץ כל סוכן פעם אחת',
+      w: 'נרשמים ל-GitHub ול-Claude Code לפי המדריך, ומבקשים מכל אחד מ-12 הסוכנים לעשות את העבודה שלו פעם אחת.',
+      f: 'כתבתם ב-issue שורה לכל סוכן: מה ביקשתם והאם התשובה הייתה הגיונית.',
+      p: 'Take me through docs/ONBOARDING.md, then run each of the 12 agents in .claude/agents/ once, one at a time, explaining what each does.' },
+    { n: 19, ph: 0, o: ['rules', 'research'], k: 'manual', d: [], t: 'לבחור תפקידים: מי חוקים ומי מחקר',
+      w: 'יש שני תפקידי מסחר. מחליטים ביניכם מי לוקח איזה, ולוחצים על התפקיד בלוח הזה.',
+      f: 'כל אחד לקח תפקיד בלוח וכתב תגובה ב-issue.',
+      p: 'Explain the two trading roles (rules, research) from docs/superpowers/specs, section 6.10, so the two of us can choose. We claim the role ourselves on the task board.' },
+    { n: 18, ph: 0, o: ['amit'], k: 'build', d: [], s: '6.5', t: 'בטיחות: Claude Code שואל לפני כל כלי שליחת פקודה לברוקר',
+      w: 'קובץ הגדרות בפרויקט שגורם ל-Claude Code לבקש אישור לפני כל פקודת קנייה או מכירה, וחוסם את "סגור הכל" ואופציות וקריפטו.',
+      f: 'הקובץ מוזג ויש בדיקה שמוודאת אותו. לעשות לפני שמישהו מחבר ברוקר.',
+      p: 'Add .claude/settings.json: permissions.ask for mcp__alpaca__place_stock_order and the cancel/close tools, permissions.deny for close_all_positions, cancel_all_orders, option and crypto order tools, as .claude/skills/trader-broker/SKILL.md describes. Add a test for it in tests/test_desk_repo.py.' },
+    { n: 8, ph: 0, o: ['research'], k: 'check', d: [1], t: 'לבדוק את סוכן החדשות וסוכן הדוחות מול המקורות, על 5 מניות',
+      w: 'בוחרים 5 מניות, מריצים news-monitor ו-earnings-analyst, ומשווים למה שכתוב ב-Yahoo Finance ובדיווחים ל-SEC.',
+      f: 'כתבתם ב-issue מה התאים, מה היה שגוי או חסר, ומה לא היה ברור.',
+      p: 'I pick 5 stocks. For each, run news-monitor and earnings-analyst and show me the output next to the source links so I can compare.' },
+    { n: 9, ph: 0, o: ['rules', 'research'], k: 'check', d: [1], t: 'להריץ את כל התהליך ידנית ב-3 ימי מסחר ולתעד מה לא עבד',
+      w: 'בשלושה ימי מסחר, סביב 10:15 שעון ניו יורק (17:15 בישראל), מבקשים מ-head-trader להריץ את כל התהליך. בלי לשלוח פקודות.',
+      f: 'לכל יום כתבתם ב-issue מה כל סוכן החזיר ומה היה שגוי או לא ברור. לכל בעיה אמיתית נפתח issue חדש.',
+      p: 'Use head-trader to run the whole pipeline now, stop before any order, and help me log what each agent returned and anything wrong or unclear.' },
+
+    { n: 12, ph: 1, o: ['amit'], k: 'build', d: [], s: '7 (phase 1)', t: 'הוכחה: ריצות מתוזמנות ונתוני שוק חינמיים מ-GitHub Actions',
+      w: 'משימה מתוזמנת שמושכת נתוני שוק אמיתיים בשעות המסחר במשך שבוע, ומודדת: האם Yahoo עונה, כמה זמן לוקחת ריצה, וכמה הריצות מאחרות.',
+      f: 'יש מדידות של שבוע והחלטה על מרווח הריצות ומקור הנתונים.',
+      p: 'Write the phase 1 plan under docs/superpowers/plans/ and build the measuring workflow. It must only read market data and write measurements; it places no orders and uses no broker keys. Update tests/test_desk_repo.py, which allows only tests.yml today.' },
+    { n: 20, ph: 1, o: ['amit'], k: 'manual', d: [], t: 'לפתוח חשבון Alpaca בכסף דמה ולשמור את המפתחות ב-GitHub',
+      w: 'חשבון תרגול אחד לדסק. עמית יוצר מפתחות paper ומוסיף אותם ידנית כסודות במאגר. מפתחות אף פעם לא נכנסים לצ\'אט או לקובץ.',
+      f: 'הסודות ALPACA_API_KEY ו-ALPACA_SECRET_KEY (של paper) קיימים בהגדרות המאגר.',
+      p: 'Walk me through opening an Alpaca paper account, creating paper API keys, and adding them as GitHub Actions secrets in the repo settings page.' },
+
+    { n: 2, ph: 2, o: ['rules'], k: 'decide', d: [1, 19], q: 1, t: 'ספר החוקים: אילו מניות סורקים במהלך היום?',
+      w: 'אי אפשר לסרוק את כל 5,900 המניות כל 10 דקות בחינם. צריך להחליט על רשימה קצרה יותר ואיך בונים אותה.',
+      f: 'התשובה כתובה בשאלה 1 בספר החוקים, וטבלת ההגדרות תואמת.' },
+    { n: 3, ph: 2, o: ['rules'], k: 'decide', d: [1, 19], q: 2, t: 'ספר החוקים: אילו פריצות לוקחים כשיש יותר מדי?',
+      w: 'בבוקר אחד יכולות להיות עשרות פריצות ורק כמה עסקאות מותרות. כלל הדירוג הוא בפועל האסטרטגיה.',
+      f: 'התשובה כתובה בשאלה 2 בספר החוקים, וטבלת ההגדרות תואמת.' },
+    { n: 4, ph: 2, o: ['rules'], k: 'decide', d: [1, 19], q: '3 and 4', t: 'ספר החוקים: כמה מאוחר מותר להיכנס, וכלל הסטופ והיעד',
+      w: 'הדסק רואה רוב הפריצות 10 עד 25 דקות אחרי שקרו. צריך כלל מתי עוד נכנסים, ואיפה שמים סטופ ויעד.',
+      f: 'שתי התשובות כתובות בספר החוקים, וטבלת ההגדרות תואמת.' },
+    { n: 16, ph: 2, o: ['rules'], k: 'decide', d: [4], q: 10, t: 'ספר החוקים: יחס סיכוי-סיכון מינימלי מול יעד של פי 1 מהסיכון',
+      w: 'שני ערכי ההתחלה סותרים: עם יעד של פי 1 ומינימום 1.0, כל כניסה מעל המחיר המתוכנן נחסמת, ורוב הכניסות המאוחרות לא יקרו.',
+      f: 'התשובה כתובה בשאלה 10, וטבלאות המגבלות וההגדרות תואמות.' },
+    { n: 5, ph: 2, o: ['rules'], k: 'decide', d: [1, 19], q: '5 and 8', t: 'ספר החוקים: גודל חשבון הדמה וכל המגבלות',
+      w: 'גודל החשבון, הפסד מקסימלי לעסקה וליום, מספר עסקאות ביום, חלון הכניסה, ושאר המגבלות בטבלה.',
+      f: 'טבלת המגבלות מכילה את הערכים שאיתם נסחור בכסף דמה, וכל שורה מסומנת מאושרת.' },
+    { n: 6, ph: 2, o: ['rules'], k: 'decide', d: [9], q: '6 and 7', t: 'ספר החוקים: האם סיכויי מכונת הזמן או חדשות יכולים לחסום עסקה?',
+      w: 'בדוגמה של הכלים עצמם העסקה יצאה "כמעט הטלת מטבע", והחברה דיווחה באותו שבוע. מחליטים אם ומתי זה חוסם.',
+      f: 'שתי התשובות, עם מספרי סף אם יש, כתובות בספר החוקים.' },
+    { n: 7, ph: 2, o: ['research'], k: 'build', d: [2], t: 'לבנות את רשימת המעקב ההתחלתית: 20 עד 40 מניות, עם סיבה לכל אחת',
+      w: 'החלק הידני של רשימת הסריקה היומית. תלוי בהחלטה איך בונים את הרשימה.',
+      f: 'הקובץ docs/watchlist.md מכיל 20 עד 40 מניות או קרנות סל אמריקאיות, עם שורה אחת לכל אחת למה היא שם.',
+      p: 'Help me build docs/watchlist.md. I choose the stocks and the reasons; you check each ticker exists in the scanner universe and format the file. Do not suggest which stocks to pick.' },
+    { n: 10, ph: 2, o: ['research'], k: 'build', d: [1, 19], t: 'לנסח את תדריך הבוקר ואת התראות המסחר',
+      w: 'ההודעות שהדסק ישלח ב-Telegram: תדריך בוקר, פקודה נשלחה, ביצוע, חסימת סיכון, סיכום יום.',
+      f: 'הקובץ docs/messages.md מכיל דוגמה אחת מכל סוג, קצרה מספיק לקריאה בטלפון.',
+      p: 'Draft docs/messages.md with me: one example of each Telegram message (design section 6.7), using real field names from the skills\' output. I decide the wording.' },
+    { n: 21, ph: 2, o: ['amit'], k: 'build', d: [12], s: '6.4 to 6.7', t: 'לכתוב את תוכנית הבנייה של שלב 2',
+      w: 'הופכים את התכנון לתוכנית משימה-אחרי-משימה, עם מרווח הריצות ומקור הנתונים שנמדדו בהוכחה.',
+      f: 'התוכנית מוזגה תחת docs/superpowers/plans.',
+      p: 'Use the superpowers writing-plans skill to write the phase 2 plan from the design and from the phase 1 measurements. Split it so it matches issues #22 to #29.' },
+    { n: 22, ph: 2, o: ['amit'], k: 'build', d: [21], s: '6.6', t: 'Supabase: פרויקט, טבלאות וכללי גישה',
+      w: 'מסד הנתונים המשותף: בקרות ומגבלות, ריצות, שלבי התהליך, ברוקר, מחקר, התראות.',
+      f: 'קבצי migration תחת supabase/ יוצרים את הסכמה, וכללי הגישה נבדקים.',
+      p: 'I create the Supabase project and add its keys as secrets myself. You write the migrations and the access-rule tests.' },
+    { n: 23, ph: 2, o: ['amit'], k: 'build', d: [22], s: '6.4', t: 'מנוע: טעינה ושמירה של תיקיית trader/ מול מסד הנתונים',
+      w: 'בתחילת כל ריצה ממלאים את התיקייה שהכלים קוראים, ובסוף שומרים את התוצאות חזרה.',
+      f: 'סיבוב מלא נבדק מול מסד נתונים מדומה.' },
+    { n: 24, ph: 2, o: ['amit'], k: 'build', d: [23], s: '6.4 and 6.11', t: 'מנוע: הרצת התהליך בלי פקודות, ובדיקת השחזור של TSLA',
+      w: 'מריץ סריקה, חדשות, כניסה, יציאה, מכונת זמן, גודל וסיכון לפי הסדר, בלי לשלוח פקודה.',
+      f: 'שחזור TSLA מ-19.10.2026 בשעה 10:15 נותן: קנייה של 8, סטופ 358.32, יעד 370.04, PASS.',
+      p: 'Include the four engine details in design section 6.4: writing the broker log, a fresh price before every risk check, separate scan lists, and refusing a year the holiday list does not cover.' },
+    { n: 14, ph: 2, o: ['amit'], k: 'build', d: [24], s: '6.4', t: 'להרחיב את רשימת חגי הבורסה אחרי 2027',
+      w: 'רשימת החגים בכלים מגיעה רק עד 2027. אחרי זה הם מתייחסים לכל יום חול כיום מסחר.',
+      f: 'המנוע מסרב לסחור בשנה שהרשימה לא מכסה, והרשימה מכסה את השנה הבאה.' },
+    { n: 25, ph: 2, o: ['amit'], k: 'build', d: [24, 2, 3, 4, 16], s: '6.4', t: 'מנוע: רשימת סריקה, דירוג וכניסה מאוחרת לפי ספר החוקים',
+      w: 'ארבע ההגדרות מספר החוקים הופכות להגדרות במנוע, עם התשובות של השותפים כערכים.',
+      f: 'כל הגדרה נבדקת, כולל כניסה מאוחרת שחייבת להידחות.',
+      p: 'Take every value from docs/rulebook.md. If an answer there is still empty, stop and tell me which one; do not invent a trading rule.' },
+    { n: 26, ph: 2, o: ['amit'], k: 'build', d: [24, 20], s: '6.5', t: 'שליחת פקודות ל-Alpaca בכסף דמה',
+      w: 'פקודות bracket (כניסה, סטופ, יעד) לחשבון הדמה, עם מזהה פקודה משלנו כך שמניה נכנסת פעם אחת ביום לכל היותר.',
+      f: 'נבדק מול ברוקר מדומה, ואחר כך פקודת דמה אמיתית אחת נשלחה ונסגרה בהרצה ידנית.',
+      p: 'Paper endpoint only. The code must refuse to run against the live endpoint unless config says live, and you never change that setting.' },
+    { n: 27, ph: 2, o: ['amit'], k: 'build', d: [26, 5], s: '6.5', t: 'שכבות בטיחות: תקרות, בלם הפסד, נתונים ישנים, השהיה ועצירה',
+      w: 'תקרות למגבלות, בלם על הפסד ממומש ביום, דילוג כשהנתונים ישנים, השהיה ועצירת חירום, והתאמה מול הברוקר.',
+      f: 'לכל שכבה יש בדיקה שמראה אותה חוסמת.',
+      p: 'Working limits come from docs/rulebook.md. Ceilings go in config/ and I set their values; ask me for each one.' },
+    { n: 28, ph: 2, o: ['amit'], k: 'build', d: [27, 12, 25, 14], s: '6.4', t: 'ריצות מתוזמנות: לפני הפתיחה, תוך-יומי, סגירה, סוף יום, מחקר',
+      w: 'התזמונים ב-GitHub Actions, ריצה אחת בכל רגע, כולל ימים שבהם הבורסה נסגרת מוקדם.',
+      f: 'יום מסחר שלם רץ בכסף דמה בלי שום צעד ידני.' },
+    { n: 29, ph: 2, o: ['amit'], k: 'build', d: [22, 10], s: '6.7', t: 'Telegram: קבוצה, הודעות הבוט, ופקודות השהיה ועצירה',
+      w: 'הבוט שולח את ההודעות בניסוח של השותפים, ומקבל /status, /pause, /resume, /kill רק משלושתכם.',
+      f: 'הבוט שולח כל סוג הודעה ומציית לפקודות משלושת השותפים בלבד.',
+      p: 'I create the bot and the group and add the bot token as a secret myself. Use the wording in docs/messages.md.' },
+    { n: 30, ph: 2, o: ['amit', 'rules', 'research'], k: 'check', d: [28, 29, 6, 7], t: 'להפעיל מסחר בכסף דמה ולעבור יחד על היום הראשון',
+      w: 'שלושתכם עוברים על יום הדמה האוטומטי הראשון: כל פקודה, כל חסימה, כל התראה.',
+      f: 'כל אחד כתב ב-issue מה נראה נכון ומה נראה שגוי.',
+      p: 'Show me yesterday\'s paper day from the database: every order, block and alert, in order, and help me write what looked right and wrong.' },
+
+    { n: 31, ph: 3, o: ['rules'], k: 'decide', d: [1], t: 'להחליט לפי אילו מספרים שופטים את הדסק',
+      w: 'למשל: אחוז הצלחה, תוצאה ממוצעת ביחידות סיכון, רצף ההפסדים הארוך, תוצאות לפי סוג עסקה.',
+      f: 'הקובץ docs/performance.md מפרט כל מספר עם הגדרה של שורה אחת.',
+      p: 'Write my answers into docs/performance.md instead of the rulebook.' },
+    { n: 32, ph: 3, o: ['amit'], k: 'build', d: [22], s: '6.8', t: 'דשבורד: שלד האפליקציה, כניסות ואחסון',
+      w: 'אפליקציית רשת סטטית על אחסון חינמי, עם כניסה לכל אחד משלושתכם.',
+      f: 'שלושתכם מצליחים להיכנס לדשבורד ריק.',
+      p: 'Use the singi-design skill for the look. Static app talking straight to Supabase, no server.' },
+    { n: 33, ph: 3, o: ['amit'], k: 'build', d: [32, 28], s: '6.8', t: 'דשבורד: מסך "היום"',
+      w: 'מה הסורק מצא, הדרך של כל מועמדת בתהליך, פוזיציות, פקודות, ביצועים ורווח והפסד של היום, בזמן אמת.',
+      f: 'המסך מציג יום מסחר אמיתי בכסף דמה ומתעדכן בלי רענון.' },
+    { n: 34, ph: 3, o: ['amit'], k: 'build', d: [32, 31], s: '6.8', t: 'דשבורד: מסך ביצועים',
+      w: 'המספרים שהשותפים הגדירו, עם עקומת הון.',
+      f: 'כל מספר מ-docs/performance.md מוצג ומחושב מהעסקאות במסד הנתונים.' },
+    { n: 35, ph: 3, o: ['amit'], k: 'build', d: [32, 27], s: '6.8', t: 'דשבורד: מסך בקרות',
+      w: 'תג דמה או אמיתי (לקריאה בלבד), השהיה, חידוש, עצירה, מגבלות עם תקרות, ויומן שינויים.',
+      f: 'השהיה ועצירה מהדשבורד עוצרות את הריצה הבאה, והמצב דמה/אמיתי לא ניתן לשינוי משם.' },
+    { n: 36, ph: 3, o: ['amit'], k: 'build', d: [32], s: '6.8', t: 'דשבורד: מסך מחקר',
+      w: 'תדריך בוקר, חדשות, סיכומי דוחות ועסקאות של חברי קונגרס.',
+      f: 'המסך מציג את מה שהריצות המתוזמנות אספו היום.' },
+    { n: 37, ph: 3, o: ['research'], k: 'check', d: [33, 34, 35, 36], t: 'לבדוק כל מסך בדשבורד מול הנתונים האמיתיים',
+      w: 'ביום מסחר פותחים כל מסך ומשווים לחשבון הדמה ב-Alpaca ולהודעות ב-Telegram.',
+      f: 'כתבתם ב-issue, לכל מסך, מה התאים ומה לא.',
+      p: 'Help me compare each dashboard section with the database and with Alpaca\'s paper account for today, and log every mismatch.' },
+
+    { n: 38, ph: 4, o: ['research'], k: 'check', d: [30], t: 'סקירה שבועית של המסחר בכסף דמה',
+      w: 'כל שבוע: מה נסחר, מה נחסם, תוצאות לפי סוג עסקה, ומה הפתיע.',
+      f: 'סקירה קצרה נוספת ל-docs/reviews/ בכל שבוע של התקופה.',
+      p: 'Pull this week\'s paper trades and blocks from the database and help me write docs/reviews/<date>.md. Report numbers only; conclusions are mine.' },
+    { n: 39, ph: 4, o: ['rules'], k: 'decide', d: [38], t: 'לכוון את ספר החוקים לפי תוצאות הדמה',
+      w: 'משנים ערך בספר החוקים רק עם סיבה מהסקירות השבועיות.',
+      f: 'כל שינוי הוא pull request שמציין מאיזו סקירה הוא נובע.' },
+    { n: 11, ph: 4, o: ['amit', 'rules', 'research'], k: 'decide', d: [5], q: 9, t: 'להגדיר קריטריונים למעבר לכסף אמיתי',
+      w: 'מה המסחר בכסף דמה צריך להראות לפני שמשתמשים בכסף אמיתי. קובעים מראש, לפני שרואים תוצאות.',
+      f: 'הקריטריונים כתובים בשאלה 9, ושלושתכם אישרתם את ה-pull request.' },
+    { n: 13, ph: 4, o: ['amit'], k: 'manual', d: [], t: 'לבדוק ש-Alpaca פותחת חשבון אמיתי במדינה שלנו',
+      w: 'חשבון דמה פתוח לכולם. חשבון אמיתי תלוי במדינת המגורים.',
+      f: 'ידוע אם כל בעל חשבון יכול לפתוח חשבון אמיתי ב-Alpaca, או באיזה ברוקר נשתמש במקום.',
+      p: 'Help me find, on Alpaca\'s own site, which countries can open a live account, and note the answer on the issue.' },
+    { n: 51, ph: 4, o: ['amit', 'rules', 'research'], k: 'manual', d: [13], t: 'להחליט מי מחזיק את החשבון האמיתי ב-Alpaca: שותף אחד או חברה',
+      w: 'אם הדסק יעבור לכסף אמיתי, מישהו צריך להחזיק את החשבון. לחשבון אישי אין מינימום הפקדה; לחשבון עסקי Alpaca דורשת 30,000 דולר ומסמכי חברה.',
+      f: 'כתבתם ב-issue מי יחזיק את החשבון האמיתי, ולמה.',
+      p: 'Lay out what Alpaca publishes about individual and business accounts, from the comment on issue #13, with its sources. The decision is ours; do not recommend one, and this is not financial, legal or tax advice.' },
+
+    { n: 40, ph: 5, o: ['amit'], k: 'manual', d: [11], t: 'להחליט איפה נשמרים המפתחות של הכסף האמיתי',
+      w: 'במאגר הזה (אמון בין השותפים) או במאגר שני שרק עמית ניגש אליו.',
+      f: 'ההחלטה כתובה ב-issue.',
+      p: 'Lay out the two options in design section 6.5, layer 8, with what each costs and protects. The decision is mine.' },
+    { n: 41, ph: 5, o: ['amit', 'rules', 'research'], k: 'manual', d: [11, 38, 13, 51], t: 'החלטת מעבר: האם הקריטריונים התקיימו?',
+      w: 'שלושתכם בודקים את תוצאות הדמה מול הקריטריונים שכתבתם מראש.',
+      f: 'שלושתכם כתבתם ב-issue כן או לא, עם המספרים.',
+      p: 'Show the paper results next to each go-live criterion in docs/rulebook.md, numbers only. Do not tell us whether to go live.' },
+    { n: 42, ph: 5, o: ['amit'], k: 'manual', d: [41, 40], t: 'להעביר את הדסק לכסף אמיתי',
+      w: 'עמית מוסיף מפתחות אמיתיים וממזג את שינוי המצב, ידנית. שום סוכן לא עושה את זה.',
+      f: 'הדסק סוחר בכסף אמיתי בתוך המגבלות, ושלושתכם קיבלתם על זה הודעה ב-Telegram.',
+      p: 'You never switch paper to live and never touch config/ here. Only go through the checklist with me: criteria met, three yeses on issue #41, ceilings set, kill switch tested today.' },
+    { n: 43, ph: 5, o: ['amit', 'rules', 'research'], k: 'manual', d: [], t: 'ייעוץ משפטי לפני שלוקחים לקוח כלשהו',
+      w: 'מסחר בכסף של אחרים או מכירת איתותים מפוקחים ברוב המדינות.',
+      f: 'עורך דין ענה מה מותר במקום שבו אתם גרים.',
+      p: 'Help me write the list of questions to bring to a lawyer. You are not a lawyer and this is not legal advice.' }
+  ];
+
+  var BY = {}; TASKS.forEach(function (t) { BY[t.n] = t; t.unblocks = []; });
+  TASKS.forEach(function (t) { t.d.forEach(function (n) { BY[n].unblocks.push(t.n); }); });
+
+  /* ---------- prompts ---------- */
+  var KIND = {
+    decide: 'This is a trading decision that I make, not you. Interview me: one question at a time, with options, and explain what each option means in plain words, using examples from the skills\' own tools and their output. Do not recommend what to trade and do not give financial advice. When I have decided, write my answer on a new branch, run both test suites, do the review described below, and then open a pull request that closes the issue.',
+    build: 'First write a short plan and show it to me. Then do the work test-first on a new branch, run both test suites, do the review described below, and then open a pull request that closes the issue.',
+    check: 'Guide me step by step. Run what is needed, show me what came back, and help me write my findings as a comment on the issue. Place no orders.',
+    manual: 'Parts of this are done by a person, by hand. Walk me through my steps one at a time. Never ask me for a key, token or password, and never read one.'
+  };
+  var REVIEW_GUARD = ' A finding about a step a person does by hand, or about live mode, config/, a limit or a key, is reported to me and never fixed by you, and the reviewer never reads a key. The review must be its own session, started from this one so that it shows under this session: do not use a subagent for it and do not review the work yourself. If the app refuses to start the session, try once more; if it still refuses, stop and tell me, and I will start Review #N myself.';
+  var REVIEW = {
+    files: 'Review before you submit. When the work is done and both test suites pass, and before you open the pull request, start a separate review session from this one, named "Review #N". The reviewer did not do the work: it reads issue #N (its "Done when" if it has one), reads what changed, runs both test suites, and reports what is wrong or missing. It changes nothing. Fix what it finds here, in this session. Then open the pull request and list each finding with what you did about it.' + REVIEW_GUARD,
+    nofiles: 'Review before you finish. Before you post the comment on the issue or tell me the task is done, start a separate review session from this one, named "Review #N". The reviewer did not do the work: it reads issue #N (its "Done when" if it has one) and checks the comment or checklist you drafted against it. It runs no tests and changes nothing. Fix what it finds here, in this session, then post, and tell me each finding with what you did about it.' + REVIEW_GUARD
+  };
+  function buildPrompt(t) {
+    var lines = ['You are working in the trading-desk repo (' + REPO + ').',
+      'This is the session for one task only. Name it "Task #' + t.n + '"; if you cannot name it, ask me to rename it. If this session has already worked on a different issue, stop and tell me to open a new session.',
+      'Read CLAUDE.md first, then GitHub issue #' + t.n + ' and follow it.'];
+    if (t.d.length) lines.push('It depends on ' + t.d.map(function (n) { return '#' + n; }).join(', ') + '. Check they are closed; if one is not, stop and tell me which.');
+    if (t.s) lines.push('Design: ' + DESIGN + ', section ' + t.s + '.');
+    if (t.q) lines.push('It answers open question ' + t.q + ' in docs/rulebook.md: update the Answer line and the matching table rows there.');
+    lines.push('', KIND[t.k]);
+    if (t.p) lines.push('', t.p);
+    lines.push('', REVIEW[t.k === 'check' || t.k === 'manual' ? 'nofiles' : 'files'].replace(/#N/g, '#' + t.n));
+    lines.push('', 'Reply to me in Hebrew and explain each step in plain words.');
+    return lines.join('\n');
+  }
+
+  /* ---------- shared state ---------- */
+  var BOARD = 'https://amitsingler-pixel.github.io/trading-desk-board/';
+  var status = {};          // n -> {state: 'doing'|'done', who: 'amit'|'rules'|'research'|'', at}
+  var remoteSet = null, canWrite = false, connected = false;
+  var filter = '', onlyReady = false, pending = {}, me = '';
+  try { me = localStorage.getItem('td-me') || ''; filter = localStorage.getItem('td-filter') || ''; } catch (e) {}
+  if (!OWNERS[me]) me = '';
+  if (filter !== 'all' && !OWNERS[filter]) filter = me || 'all';
+
+  function isDone(n) { return !!status[n] && status[n].state === 'done'; }
+  function stateOf(t) {
+    if (isDone(t.n)) return 'done';
+    if (status[t.n] && status[t.n].state === 'doing') return 'doing';
+    return t.d.every(isDone) ? 'ready' : 'blocked';
+  }
+  var STATE_LABEL = { ready: 'אפשר להתחיל', doing: 'בעבודה', blocked: 'מחכה למשימות אחרות', done: 'הושלם' };
+
+  /* ---------- DOM helpers ---------- */
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function shortTitle(t) { return '#' + t.n + ' ' + t.t; }
+  function ownerLabel(o) { return OWNERS[o].label; }
+  function save(key, value) { try { localStorage.setItem(key, value); } catch (e) {} }
+
+  function jump(n) {
+    var t = BY[n];
+    if (filter !== 'all' && t.o.indexOf(filter) < 0) { filter = 'all'; }
+    onlyReady = false; render();
+    var node = document.getElementById('t' + n);
+    if (!node) return;
+    node.scrollIntoView({ block: 'center' });
+    node.classList.remove('flash'); void node.offsetWidth; node.classList.add('flash');
+  }
+
+  function copy(text, btn, pre) {
+    var done = function () { var old = btn.textContent; btn.textContent = 'הועתק'; setTimeout(function () { btn.textContent = old; }, 1500); };
+    var fallback = function () {
+      pre.parentNode.open = true;
+      var r = document.createRange(); r.selectNodeContents(pre);
+      var s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      btn.textContent = 'מסומן, העתיקו ידנית';
+    };
+    try { navigator.clipboard.writeText(text).then(done, fallback); } catch (e) { fallback(); }
+  }
+
+  /* ---------- connection line: says plainly why live updates do or do not work ---------- */
+  var CONN = {
+    preview: ['', 'תצוגה מקדימה: הסימונים לא נשמרים כאן.'],
+    connecting: ['', 'מתחבר לעדכונים החיים…'],
+    live: ['is-live', 'מחובר. מה שמסמנים כאן מופיע אצל שלושתכם מיד, בלי לרענן.'],
+    nopass: ['is-warn', 'אתם רואים עדכונים חיים. כדי לסמן משימות בעצמכם, מקלידים פעם אחת את קוד הצוות, למטה ליד "מי עושה מה".'],
+    error: ['is-warn', 'העדכונים החיים לא נטענו. מרעננים את הדף; אם זה חוזר, כותבים לעמית.']
+  };
+  function setConn(kind) {
+    var box = document.getElementById('conn');
+    box.className = 'conn' + (CONN[kind][0] ? ' ' + CONN[kind][0] : '');
+    document.getElementById('connText').textContent = CONN[kind][1];
+  }
+
+  /* ---------- writes ---------- */
+  function setStatus(n, state) {
+    if (pending[n]) return;
+    if (!me) {
+      showNotice('קודם לוחצים "זה אני" על הכרטיס שלכם, כדי שכולם יראו מי עובד על מה.');
+      document.getElementById('me').scrollIntoView({ block: 'center' });
+      return;
+    }
+    showNotice('');
+    var prev = status[n];
+    if (state) status[n] = { state: state, who: me }; else delete status[n];
+    render();
+    if (!remoteSet) return;
+    pending[n] = true;
+    remoteSet(n, state).then(function () { delete pending[n]; render(); }, function () {
+      delete pending[n];
+      if (prev) status[n] = prev; else delete status[n];
+      showNotice('השינוי לא נשמר. בודקים את קוד הצוות ומנסים שוב.');
+      render();
+    });
+  }
+  function showNotice(text) { var n = document.getElementById('notice'); n.textContent = text; n.hidden = !text; }
+
+  /* ---------- render ---------- */
+  function render() {
+    var doneCount = TASKS.filter(function (t) { return isDone(t.n); }).length;
+    document.getElementById('overallFill').style.transform = 'scaleX(' + (doneCount / TASKS.length) + ')';
+    document.getElementById('overallLabel').textContent = doneCount + ' מתוך ' + TASKS.length + ' הושלמו';
+    renderPeople(); renderFilters(); renderPhases();
+  }
+
+  function renderPeople() {
+    var box = document.getElementById('people'); box.textContent = '';
+    Object.keys(OWNERS).forEach(function (o) {
+      var c = el('div', 'person');
+      var h = el('h3'); h.appendChild(el('span', 'dot o-' + o)); h.appendChild(el('span', null, OWNERS[o].label)); c.appendChild(h);
+      c.appendChild(el('p', 'role', OWNERS[o].sub));
+      c.appendChild(el('p', null, OWNERS[o].desc));
+      var b = el('button', 'btn' + (me === o ? ' primary' : ''), me === o ? 'זה אני, נבחר' : 'זה אני');
+      b.type = 'button'; b.setAttribute('aria-pressed', String(me === o));
+      b.onclick = function () { me = o; filter = o; save('td-me', o); save('td-filter', o); showNotice(''); render(); };
+      c.appendChild(b);
+      var mine = TASKS.filter(function (t) { return t.o.indexOf(o) >= 0; });
+      var cnt = { ready: 0, doing: 0, done: 0 };
+      mine.forEach(function (t) { var s = stateOf(t); if (cnt[s] != null) cnt[s]++; });
+      var counts = el('div', 'counts');
+      counts.appendChild(el('span', 'pill s-ready num', cnt.ready + ' אפשר להתחיל'));
+      if (cnt.doing) counts.appendChild(el('span', 'pill s-doing num', cnt.doing + ' בעבודה'));
+      counts.appendChild(el('span', 'pill owner num', cnt.done + ' מתוך ' + mine.length + ' הושלמו'));
+      c.appendChild(counts); box.appendChild(c);
+    });
+  }
+
+  function renderFilters() {
+    var box = document.getElementById('filters'); box.textContent = '';
+    var add = function (key, label) {
+      var b = el('button', 'chip', label); b.type = 'button'; b.setAttribute('aria-pressed', String(filter === key));
+      b.onclick = function () { filter = key; save('td-filter', key); render(); };
+      box.appendChild(b);
+    };
+    add('all', 'כולם');
+    Object.keys(OWNERS).forEach(function (o) { add(o, OWNERS[o].label); });
+    box.appendChild(el('span', 'sep'));
+    var r = el('button', 'chip', 'רק מה שאפשר להתחיל עכשיו'); r.type = 'button'; r.setAttribute('aria-pressed', String(onlyReady));
+    r.onclick = function () { onlyReady = !onlyReady; render(); }; box.appendChild(r);
+  }
+
+  function renderPhases() {
+    var root = document.getElementById('phases'); root.textContent = '';
+    PHASES.forEach(function (ph) {
+      var all = TASKS.filter(function (t) { return t.ph === ph.id; });
+      var shown = all.filter(function (t) {
+        if (filter !== 'all' && t.o.indexOf(filter) < 0) return false;
+        if (onlyReady) { var s = stateOf(t); return s === 'ready' || s === 'doing'; }
+        return true;
+      });
+      var sec = el('section', 'phase');
+      var head = el('div', 'phase-head');
+      head.appendChild(el('span', 'k num', 'שלב ' + ph.id));
+      head.appendChild(el('h2', null, ph.name));
+      head.appendChild(el('span', 'p num', all.filter(function (t) { return isDone(t.n); }).length + ' מתוך ' + all.length + ' הושלמו'));
+      sec.appendChild(head); sec.appendChild(el('p', 'phase-desc', ph.desc));
+      var list = el('div', 'tasks');
+      if (!shown.length) list.appendChild(el('div', 'empty', onlyReady ? 'אין כאן כרגע משימה שאפשר להתחיל.' : 'אין בשלב הזה משימות לסינון שבחרתם.'));
+      shown.forEach(function (t) { list.appendChild(taskNode(t)); });
+      sec.appendChild(list); root.appendChild(sec);
+    });
+  }
+
+  function depRow(label, nums, before) {
+    var row = el('div', 'row'); row.appendChild(el('span', 'lbl', label));
+    nums.forEach(function (n) {
+      var met = isDone(n), who = ' · ' + BY[n].o.map(ownerLabel).join(', ');
+      var b = el('button', 'dep' + (before ? (met ? ' met' : ' unmet') : ''), (before && met ? '✓ ' : '') + shortTitle(BY[n]) + who);
+      b.type = 'button'; b.title = 'עבור למשימה'; b.onclick = function () { jump(n); }; row.appendChild(b);
+    });
+    return row;
+  }
+
+  function taskNode(t) {
+    var s = stateOf(t), node = el('article', 'task' + (s === 'done' ? ' is-done' : '')); node.id = 't' + t.n;
+    var top = el('div', 't-top');
+    top.appendChild(el('span', 't-num', '#' + t.n));
+    top.appendChild(el('h3', 't-title', t.t));
+    top.appendChild(el('span', 'pill s-' + s, STATE_LABEL[s]));
+    node.appendChild(top);
+
+    var owners = el('div', 't-top');
+    t.o.forEach(function (o) { var p = el('span', 'pill owner'); p.appendChild(el('span', 'dot o-' + o)); p.appendChild(document.createTextNode(ownerLabel(o))); owners.appendChild(p); });
+    node.appendChild(owners);
+
+    node.appendChild(el('p', 't-what', t.w));
+    var d = el('p', 't-done'); d.appendChild(el('b', null, 'גמור כש: ')); d.appendChild(document.createTextNode(t.f)); node.appendChild(d);
+
+    var deps = el('div', 'deps');
+    if (t.d.length) deps.appendChild(depRow('צריך לפני:', t.d, true)); else { var r0 = el('div', 'row'); r0.appendChild(el('span', 'lbl', 'צריך לפני: כלום, אפשר להתחיל מיד')); deps.appendChild(r0); }
+    if (t.unblocks.length) deps.appendChild(depRow('פותח את:', t.unblocks));
+    node.appendChild(deps);
+
+    var prompt = buildPrompt(t), det = el('details', 'prompt'), pre = el('pre', null, prompt);
+    det.appendChild(el('summary', null, 'הצג את הפרומפט')); det.appendChild(pre);
+
+    var act = el('div', 't-actions');
+    var cp = el('button', 'btn' + (s === 'ready' || s === 'doing' ? ' primary' : ''), 'העתק פרומפט'); cp.type = 'button'; cp.onclick = function () { copy(prompt, cp, pre); }; act.appendChild(cp);
+    if (canWrite) {
+      var busy = !!pending[t.n];
+      if (s === 'ready') { var b1 = el('button', 'btn', 'התחלתי'); b1.type = 'button'; b1.disabled = busy; b1.onclick = function () { setStatus(t.n, 'doing'); }; act.appendChild(b1); }
+      if (s === 'ready' || s === 'doing') { var b2 = el('button', 'btn ok', 'סיימתי'); b2.type = 'button'; b2.disabled = busy; b2.onclick = function () { setStatus(t.n, 'done'); }; act.appendChild(b2); }
+      if (s === 'doing' || s === 'done') { var b3 = el('button', 'btn ghost', s === 'done' ? 'פתח מחדש' : 'בטל'); b3.type = 'button'; b3.disabled = busy; b3.onclick = function () { setStatus(t.n, null); }; act.appendChild(b3); }
+    }
+    var gh = el('a', 'btn ghost en', 'GitHub #' + t.n); gh.href = REPO + '/issues/' + t.n; gh.target = '_blank'; gh.rel = 'noopener'; act.appendChild(gh);
+    var st = status[t.n];
+    if (st && OWNERS[st.who]) act.appendChild(el('span', 't-by', (st.state === 'done' ? 'סומן על ידי ' : 'בעבודה אצל ') + OWNERS[st.who].label));
+    node.appendChild(act);
+    if (s === 'blocked') node.appendChild(el('p', 't-done', 'אפשר כבר לקרוא ולהתכונן. הפרומפט יעצור אם משהו שצריך לפני עוד לא נסגר.'));
+    node.appendChild(det);
+    return node;
+  }
+
+  /* ---------- the first-session prompt ---------- */
+  var START = [
+    'You are my coordinator for the Trading Desk project. I am one of three partners. I know trading, not programming. Reply to me in Hebrew, in plain words, one step at a time. Set everything up from scratch, then run my tasks the way the project rules say.',
+    '',
+    'PART 1: set up, once',
+    '1. Check that git, the GitHub CLI (gh) and python3 work on this computer. If one is missing, tell me exactly what to install and wait for me.',
+    '2. Check that gh is signed in to my own GitHub account (gh auth status). If it is not, walk me through "gh auth login" in the browser. I sign in myself: never ask for my password or a token.',
+    '3. If the folder ~/trading-desk does not exist, clone ' + REPO + ' into it. If it exists, pull the latest main. If GitHub says the repository is not found, I have not accepted Amit\'s invitation yet: tell me to accept it at ' + REPO + '/invitations and wait for me.',
+    '4. Move this session into ~/trading-desk. Read CLAUDE.md and follow it from now on.',
+    '5. Run both test suites named in CLAUDE.md and tell me in one line whether they pass.',
+    '6. Ask me who I am: Yuval (research and review) or Roy (strategy and rules).',
+    '',
+    'PART 2: from then on, this session is my coordinator',
+    '- This session never does a task itself. It stays open and I come back to it.',
+    '- The task list is the TASKS list in docs/task-board-he.html. In each entry, n is the GitHub issue number; o is the owners (rules is Roy, research is Yuval, amit is Amit); d is the tasks that must be done first; k is the kind; p is the task\'s own instructions. Pull main before you read it, so it is current.',
+    '- Show me my tasks that can start now: mine, not finished, and every task in d has its GitHub issue closed (check with gh). Say which of my tasks are waiting, and on whom.',
+    '- When I say "start task N": start a NEW session titled "Task #N" in this folder. Give it that task\'s full prompt, built exactly the way the buildPrompt function in docs/task-board-he.html builds it: the opening lines, the dependency line, the KIND text for its kind, its p text, and the REVIEW text for its kind with the task number filled in. Then tell me the session is open, and remind me to press "התחלתי" on the task board: ' + BOARD,
+    '- The task session starts its own review session, "Review #N", before it submits anything. That is in its prompt. If a task session tells me the app refused to start the review session, start "Review #N" for it from here.',
+    '- When a task session reports back, tell me in two or three lines what it did, what is waiting for me, and whether a pull request is open. When the task is finished and merged, remind me to press "סיימתי" on the board, and archive that task\'s sessions.',
+    '- Sessions are only for tasks from the board and for their reviews. Never one for a pull request, or for a GitHub issue that is not on the board.',
+    '- If this app cannot start sessions, say so plainly, and tell me to open a new session myself and paste the task\'s prompt from the board.',
+    '',
+    'RULES THAT NEVER BEND',
+    '- Never place an order, never switch paper to live, never raise a limit. Never ask for, read or repeat a key, token or password.',
+    '- Trading decisions belong to me and my partners. Explain the options; do not recommend what to trade. Nothing here is financial advice.',
+    '- Never commit to main. Never use any GitHub account but mine.'
+  ].join('\n');
+  (function () {
+    var pre = document.getElementById('startPre'), btn = document.getElementById('startCopy');
+    pre.textContent = START;
+    btn.onclick = function () { copy(START, btn, pre); };
+  })();
+
+  /* ---------- connect: status lives in Supabase; anyone may read it, a team code is needed to change it ---------- */
+  render();
+  var cfg = window.BOARD_CONFIG || {};
+  if (!cfg.url || !cfg.key || !window.supabase) { setConn(cfg.url ? 'error' : 'preview'); return; }
+  var sb = window.supabase.createClient(cfg.url, cfg.key, { auth: { persistSession: false, autoRefreshToken: false } });
+  var pass = '', passOk = false;
+  try { pass = localStorage.getItem('td-pass') || ''; } catch (e) {}
+  var form = document.getElementById('passForm'), input = document.getElementById('passInput'), msg = document.getElementById('passMsg');
+  setConn('connecting');
+
+  function load() {
+    return sb.from('board_status').select('task,state,who').then(function (res) {
+      if (res.error) { if (!connected) setConn('error'); return; }
+      connected = true;
+      var next = {};
+      (res.data || []).forEach(function (r) {
+        if (BY[r.task] && (r.state === 'doing' || r.state === 'done')) next[r.task] = { state: r.state, who: OWNERS[r.who] ? r.who : '' };
+      });
+      Object.keys(pending).forEach(function (n) { if (status[n]) next[n] = status[n]; else delete next[n]; });
+      status = next; setConn(passOk ? 'live' : 'nopass'); render();
+    }, function () { if (!connected) setConn('error'); });
+  }
+  function checkPass(p) {
+    return sb.rpc('board_check', { p_pass: p }).then(function (res) { return !res.error && res.data === true; }, function () { return false; });
+  }
+  function applyPass(ok) {
+    passOk = ok; canWrite = ok; form.hidden = ok;
+    remoteSet = ok ? function (n, state) {
+      return sb.rpc('board_set', { p_pass: pass, p_task: n, p_state: state, p_who: me }).then(function (res) { if (res.error) throw res.error; });
+    } : null;
+    if (connected) setConn(ok ? 'live' : 'nopass');
+    render();
+  }
+  form.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var p = input.value.trim(); if (!p) return;
+    msg.textContent = 'בודק…';
+    checkPass(p).then(function (ok) {
+      if (!ok) { msg.textContent = 'הקוד לא נכון. מבקשים אותו מעמית.'; return; }
+      pass = p; save('td-pass', p); input.value = ''; msg.textContent = ''; applyPass(true);
+    });
+  });
+
+  if (pass) checkPass(pass).then(function (ok) { if (!ok) pass = ''; applyPass(ok); }); else applyPass(false);
+  load();
+  sb.channel('board').on('postgres_changes', { event: '*', schema: 'public', table: 'board_status' }, load).subscribe();
+  setInterval(load, 30000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) load(); });
+})();
+</script>
+</body>
+</html>
