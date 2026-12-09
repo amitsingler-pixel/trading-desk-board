@@ -161,6 +161,14 @@ footer { margin-top: 2.5rem; padding-bottom: 3rem; color: var(--muted); font-siz
   *, .task.flash { transition-duration: 0.01ms !important; animation: none !important; }
 }
 
+.person .now { color: var(--fg); font-size: 0.9rem; }
+.activity { margin-top: 1.6rem; scroll-margin-top: 7rem; }
+.act-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8rem; }
+.act-col { background: var(--surface); border-radius: 16px; padding: 1rem 1.05rem; box-shadow: var(--shadow); min-width: 0; }
+.act-col h3 { margin: 0 0 0.5rem; font-size: 1rem; font-weight: 600; }
+.act-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.45rem; }
+.act-list li { display: flex; flex-wrap: wrap; gap: 0.25rem 0.45rem; align-items: baseline; font-size: 0.9rem; }
+@media (max-width: 44rem) { .act-grid { grid-template-columns: 1fr; } }
 .passrow { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 0.9rem; padding: 0.9rem 1.05rem; background: var(--surface); border-radius: 16px; box-shadow: var(--shadow); }
 .passrow label { font-weight: 600; }
 .passrow input { font: inherit; padding: 0.4rem 0.7rem; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); min-width: 0; flex: 1 1 10rem; max-width: 16rem; }
@@ -212,17 +220,19 @@ img { max-width: 100%; }
 
   <section class="block" id="me" aria-labelledby="people-h">
     <h2 id="people-h">מי עושה מה</h2>
-    <p class="sub">עמית בונה את הצד הטכני, רועי אחראי על החוקים והאסטרטגיה, ויובל על המחקר והבדיקות. לחצו "זה אני" על הכרטיס שלכם, כדי שכולם יראו מי עובד על מה.</p>
+    <p class="sub">עמית בונה את הצד הטכני, רועי אחראי על החוקים והאסטרטגיה, ויובל על המחקר והבדיקות. כל אחד מסמן רק את המשימות שלו, עם קוד אישי. לוחצים על כרטיס כדי לראות מה אותו אדם עושה עכשיו ומה כבר עשה.</p>
     <div class="people" id="people"></div>
     <form class="passrow" id="passForm" hidden>
-      <label for="passInput">קוד הצוות</label>
+      <label for="passInput">הקוד האישי שלי</label>
       <input id="passInput" type="password" autocomplete="off" placeholder="מקבלים מעמית">
-      <button class="btn primary" type="submit">שמור</button>
+      <button class="btn primary" type="submit">כניסה</button>
       <span class="t-by" id="passMsg" aria-live="polite"></span>
     </form>
+    <button class="btn ghost" id="passOut" type="button" hidden>יציאה מהקוד שלי</button>
   </section>
 
   <div class="filters" id="filters" role="group" aria-label="סינון משימות"></div>
+  <section class="activity" id="activity" hidden></section>
   <main id="phases"></main>
 
   <footer>המקור הטכני של כל משימה הוא ה-<span class="en">issue</span> שלה ב-<span class="en">GitHub</span>. הלוח הזה מראה את הסדר, התלויות והפרומפטים. זה לא ייעוץ השקעות.</footer>
@@ -237,9 +247,9 @@ img { max-width: 100%; }
   var DESIGN = 'docs/superpowers/specs/2026-12-02-trading-desk-design.md';
 
   var OWNERS = {
-    amit: { label: 'עמית', sub: 'הצד הטכני', desc: 'מנוע, מסד נתונים, ברוקר, תזמונים, דשבורד, בדיקת כל שינוי בקוד.' },
-    rules: { label: 'רועי', sub: 'חוקים ואסטרטגיה', desc: 'ספר החוקים: אילו מניות, אילו עסקאות, המגבלות, ומתי עוברים לכסף אמיתי.' },
-    research: { label: 'יובל', sub: 'מחקר ובדיקות', desc: 'רשימת המעקב, בדיקת החדשות והדוחות, ניסוח ההתראות, בדיקת הדשבורד, סקירה שבועית.' }
+    amit: { label: 'עמית', en: 'Amit', gh: 'amitsingler-pixel', sub: 'הצד הטכני', desc: 'מנוע, מסד נתונים, ברוקר, תזמונים, דשבורד, בדיקת כל שינוי בקוד.' },
+    rules: { label: 'רועי', en: 'Roy', gh: 'Roymeishar1102', sub: 'חוקים ואסטרטגיה', desc: 'ספר החוקים: אילו מניות, אילו עסקאות, המגבלות, ומתי עוברים לכסף אמיתי.' },
+    research: { label: 'יובל', en: 'Yuval', gh: 'yreshef10', sub: 'מחקר ובדיקות', desc: 'רשימת המעקב, בדיקת החדשות והדוחות, ניסוח ההתראות, בדיקת הדשבורד, סקירה שבועית.' }
   };
 
   var PHASES = [
@@ -431,6 +441,7 @@ img { max-width: 100%; }
   function buildPrompt(t) {
     var lines = ['You are working in the trading-desk repo (' + REPO + ').',
       'This is the session for one task only. Name it "Task #' + t.n + '"; if you cannot name it, ask me to rename it. If this session has already worked on a different issue, stop and tell me to open a new session.',
+      'This task belongs to ' + t.o.map(function (o) { return OWNERS[o].en; }).join(' and ') + '. If I am not ' + (t.o.length > 1 ? 'one of them' : OWNERS[t.o[0]].en) + ', stop and tell me whose task it is: nobody does another partner\'s task.',
       'Read CLAUDE.md first, then GitHub issue #' + t.n + ' and follow it.'];
     if (t.d.length) lines.push('It depends on ' + t.d.map(function (n) { return '#' + n; }).join(', ') + '. Check they are closed; if one is not, stop and tell me which.');
     if (t.s) lines.push('Design: ' + DESIGN + ', section ' + t.s + '.');
@@ -444,12 +455,12 @@ img { max-width: 100%; }
 
   /* ---------- shared state ---------- */
   var BOARD = 'https://amitsingler-pixel.github.io/trading-desk-board/';
-  var status = {};          // n -> {state: 'doing'|'done', who: 'amit'|'rules'|'research'|'', at}
+  var status = {};          // n -> {state: 'doing'|'done', who, at}
+  var log = [];             // newest first: {task, state: 'doing'|'done'|'cleared', who, at}
   var remoteSet = null, canWrite = false, connected = false;
-  var filter = '', onlyReady = false, pending = {}, me = '';
-  try { me = localStorage.getItem('td-me') || ''; filter = localStorage.getItem('td-filter') || ''; } catch (e) {}
-  if (!OWNERS[me]) me = '';
-  if (filter !== 'all' && !OWNERS[filter]) filter = me || 'all';
+  var filter = '', onlyReady = false, pending = {}, me = '';   // me comes from the personal code, never from a click
+  try { filter = localStorage.getItem('td-filter') || ''; } catch (e) {}
+  if (filter !== 'all' && !OWNERS[filter]) filter = 'all';
 
   function isDone(n) { return !!status[n] && status[n].state === 'done'; }
   function stateOf(t) {
@@ -464,6 +475,8 @@ img { max-width: 100%; }
   function shortTitle(t) { return '#' + t.n + ' ' + t.t; }
   function ownerLabel(o) { return OWNERS[o].label; }
   function save(key, value) { try { localStorage.setItem(key, value); } catch (e) {} }
+  function mayMark(t) { return canWrite && (me === 'amit' || t.o.indexOf(me) >= 0); }
+  function when(at) { var d = new Date(at); return isNaN(d) ? '' : d.toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); }
 
   function jump(n) {
     var t = BY[n];
@@ -491,33 +504,27 @@ img { max-width: 100%; }
     preview: ['', 'תצוגה מקדימה: הסימונים לא נשמרים כאן.'],
     connecting: ['', 'מתחבר לעדכונים החיים…'],
     live: ['is-live', 'מחובר. מה שמסמנים כאן מופיע אצל שלושתכם מיד, בלי לרענן.'],
-    nopass: ['is-warn', 'אתם רואים עדכונים חיים. כדי לסמן משימות בעצמכם, מקלידים פעם אחת את קוד הצוות, למטה ליד "מי עושה מה".'],
+    nopass: ['is-warn', 'אתם רואים עדכונים חיים. כדי לסמן את המשימות שלכם, מקלידים פעם אחת את הקוד האישי שלכם, למטה ליד "מי עושה מה".'],
     error: ['is-warn', 'העדכונים החיים לא נטענו. מרעננים את הדף; אם זה חוזר, כותבים לעמית.']
   };
   function setConn(kind) {
     var box = document.getElementById('conn');
     box.className = 'conn' + (CONN[kind][0] ? ' ' + CONN[kind][0] : '');
-    document.getElementById('connText').textContent = CONN[kind][1];
+    document.getElementById('connText').textContent = (kind === 'live' && OWNERS[me] ? 'מחובר בתור ' + OWNERS[me].label + '. ' : '') + CONN[kind][1].replace(/^מחובר\. /, kind === 'live' && OWNERS[me] ? '' : 'מחובר. ');
   }
 
   /* ---------- writes ---------- */
   function setStatus(n, state) {
-    if (pending[n]) return;
-    if (!me) {
-      showNotice('קודם לוחצים "זה אני" על הכרטיס שלכם, כדי שכולם יראו מי עובד על מה.');
-      document.getElementById('me').scrollIntoView({ block: 'center' });
-      return;
-    }
+    if (pending[n] || !remoteSet || !mayMark(BY[n])) return;
     showNotice('');
     var prev = status[n];
-    if (state) status[n] = { state: state, who: me }; else delete status[n];
+    if (state) status[n] = { state: state, who: me, at: new Date().toISOString() }; else delete status[n];
     render();
-    if (!remoteSet) return;
     pending[n] = true;
-    remoteSet(n, state).then(function () { delete pending[n]; render(); }, function () {
+    remoteSet(n, state).then(function () { delete pending[n]; render(); }, function (err) {
       delete pending[n];
       if (prev) status[n] = prev; else delete status[n];
-      showNotice('השינוי לא נשמר. בודקים את קוד הצוות ומנסים שוב.');
+      showNotice(err && err.code === '42501' ? 'זו לא משימה שלכם, ולכן היא לא סומנה.' : 'השינוי לא נשמר. בודקים את הקוד האישי ומנסים שוב.');
       render();
     });
   }
@@ -528,19 +535,21 @@ img { max-width: 100%; }
     var doneCount = TASKS.filter(function (t) { return isDone(t.n); }).length;
     document.getElementById('overallFill').style.transform = 'scaleX(' + (doneCount / TASKS.length) + ')';
     document.getElementById('overallLabel').textContent = doneCount + ' מתוך ' + TASKS.length + ' הושלמו';
-    renderPeople(); renderFilters(); renderPhases();
+    renderPeople(); renderFilters(); renderActivity(); renderPhases();
   }
 
   function renderPeople() {
     var box = document.getElementById('people'); box.textContent = '';
     Object.keys(OWNERS).forEach(function (o) {
       var c = el('div', 'person');
-      var h = el('h3'); h.appendChild(el('span', 'dot o-' + o)); h.appendChild(el('span', null, OWNERS[o].label)); c.appendChild(h);
+      var h = el('h3'); h.appendChild(el('span', 'dot o-' + o)); h.appendChild(el('span', null, OWNERS[o].label + (me === o ? ' (אני)' : ''))); c.appendChild(h);
       c.appendChild(el('p', 'role', OWNERS[o].sub));
       c.appendChild(el('p', null, OWNERS[o].desc));
-      var b = el('button', 'btn' + (me === o ? ' primary' : ''), me === o ? 'זה אני, נבחר' : 'זה אני');
-      b.type = 'button'; b.setAttribute('aria-pressed', String(me === o));
-      b.onclick = function () { me = o; filter = o; save('td-me', o); save('td-filter', o); showNotice(''); render(); };
+      var now = TASKS.filter(function (t) { return status[t.n] && status[t.n].state === 'doing' && status[t.n].who === o; });
+      c.appendChild(el('p', 'now', now.length ? 'עכשיו: ' + now.map(function (t) { return '#' + t.n; }).join(', ') : 'לא מסומנת משימה בעבודה'));
+      var b = el('button', 'btn' + (filter === o ? ' primary' : ''), filter === o ? 'מוצג למטה' : 'מה ' + OWNERS[o].label + ' עושה');
+      b.type = 'button'; b.setAttribute('aria-pressed', String(filter === o));
+      b.onclick = function () { filter = o; save('td-filter', o); render(); document.getElementById('activity').scrollIntoView({ block: 'start' }); };
       c.appendChild(b);
       var mine = TASKS.filter(function (t) { return t.o.indexOf(o) >= 0; });
       var cnt = { ready: 0, doing: 0, done: 0 };
@@ -551,6 +560,42 @@ img { max-width: 100%; }
       counts.appendChild(el('span', 'pill owner num', cnt.done + ' מתוך ' + mine.length + ' הושלמו'));
       c.appendChild(counts); box.appendChild(c);
     });
+  }
+
+  /* One person's page: what they are on now, what they finished, and every mark they made. */
+  var ACT = { doing: 'התחיל את', done: 'סיים את', cleared: 'ביטל סימון של' };
+  function taskLink(n) {
+    var b = el('button', 'dep', BY[n] ? shortTitle(BY[n]) : '#' + n); b.type = 'button';
+    if (BY[n]) b.onclick = function () { jump(n); };
+    return b;
+  }
+  function actList(title, rows, empty) {
+    var box = el('div', 'act-col'); box.appendChild(el('h3', null, title));
+    if (!rows.length) { box.appendChild(el('p', 't-by', empty)); return box; }
+    var ul = el('ul', 'act-list');
+    rows.forEach(function (r) { var li = el('li'); if (r.at) li.appendChild(el('span', 't-by num', when(r.at))); if (r.verb) li.appendChild(el('span', null, r.verb)); li.appendChild(taskLink(r.task)); ul.appendChild(li); });
+    box.appendChild(ul); return box;
+  }
+  function renderActivity() {
+    var sec = document.getElementById('activity'); sec.textContent = '';
+    if (!OWNERS[filter]) { sec.hidden = true; return; }
+    sec.hidden = false;
+    var o = filter, name = OWNERS[o].label;
+    var head = el('div', 'phase-head'); head.appendChild(el('h2', null, 'מה ' + name + ' עושה'));
+    var links = el('span', 'p');
+    [['המשימות ב-GitHub', REPO + '/issues?q=is%3Aissue+assignee%3A' + OWNERS[o].gh], ['ה-pull requests', REPO + '/pulls?q=is%3Apr+author%3A' + OWNERS[o].gh]].forEach(function (l, i) {
+      if (i) links.appendChild(document.createTextNode(' · '));
+      var a = el('a', null, l[0]); a.href = l[1]; a.target = '_blank'; a.rel = 'noopener'; links.appendChild(a);
+    });
+    head.appendChild(links); sec.appendChild(head);
+    var grid = el('div', 'act-grid');
+    var doing = [], done = [];
+    TASKS.forEach(function (t) { var s = status[t.n]; if (s && s.who === o) (s.state === 'done' ? done : doing).push({ task: t.n, at: s.at }); });
+    done.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+    grid.appendChild(actList('בעבודה עכשיו', doing, 'אין משימה מסומנת בעבודה.'));
+    grid.appendChild(actList('הושלמו', done, 'עוד לא סומנה משימה כגמורה.'));
+    grid.appendChild(actList('יומן פעילות', log.filter(function (r) { return r.who === o; }).slice(0, 25).map(function (r) { return { task: r.task, at: r.at, verb: ACT[r.state] || r.state }; }), 'עוד אין פעילות רשומה. היומן מתחיל מהרגע שהלוח עבר לכאן.'));
+    sec.appendChild(grid);
   }
 
   function renderFilters() {
@@ -624,7 +669,7 @@ img { max-width: 100%; }
 
     var act = el('div', 't-actions');
     var cp = el('button', 'btn' + (s === 'ready' || s === 'doing' ? ' primary' : ''), 'העתק פרומפט'); cp.type = 'button'; cp.onclick = function () { copy(prompt, cp, pre); }; act.appendChild(cp);
-    if (canWrite) {
+    if (mayMark(t)) {
       var busy = !!pending[t.n];
       if (s === 'ready') { var b1 = el('button', 'btn', 'התחלתי'); b1.type = 'button'; b1.disabled = busy; b1.onclick = function () { setStatus(t.n, 'doing'); }; act.appendChild(b1); }
       if (s === 'ready' || s === 'doing') { var b2 = el('button', 'btn ok', 'סיימתי'); b2.type = 'button'; b2.disabled = busy; b2.onclick = function () { setStatus(t.n, 'done'); }; act.appendChild(b2); }
@@ -632,7 +677,8 @@ img { max-width: 100%; }
     }
     var gh = el('a', 'btn ghost en', 'GitHub #' + t.n); gh.href = REPO + '/issues/' + t.n; gh.target = '_blank'; gh.rel = 'noopener'; act.appendChild(gh);
     var st = status[t.n];
-    if (st && OWNERS[st.who]) act.appendChild(el('span', 't-by', (st.state === 'done' ? 'סומן על ידי ' : 'בעבודה אצל ') + OWNERS[st.who].label));
+    if (st && OWNERS[st.who]) act.appendChild(el('span', 't-by', (st.state === 'done' ? 'סומן על ידי ' : 'בעבודה אצל ') + OWNERS[st.who].label + (st.at ? ' · ' + when(st.at) : '')));
+    if (canWrite && !mayMark(t)) act.appendChild(el('span', 't-by', 'רק ' + t.o.map(ownerLabel).join(' או ') + ' מסמנים את המשימה הזאת.'));
     node.appendChild(act);
     if (s === 'blocked') node.appendChild(el('p', 't-done', 'אפשר כבר לקרוא ולהתכונן. הפרומפט יעצור אם משהו שצריך לפני עוד לא נסגר.'));
     node.appendChild(det);
@@ -654,8 +700,9 @@ img { max-width: 100%; }
     'PART 2: from then on, this session is my coordinator',
     '- This session never does a task itself. It stays open and I come back to it.',
     '- The task list is the TASKS list in docs/task-board-he.html. In each entry, n is the GitHub issue number; o is the owners (rules is Roy, research is Yuval, amit is Amit); d is the tasks that must be done first; k is the kind; p is the task\'s own instructions. Pull main before you read it, so it is current.',
+    '- Only ever start my own tasks. If I ask for a task that belongs to another partner or to Amit, refuse and tell me whose it is.',
     '- Show me my tasks that can start now: mine, not finished, and every task in d has its GitHub issue closed (check with gh). Say which of my tasks are waiting, and on whom.',
-    '- When I say "start task N": start a NEW session titled "Task #N" in this folder. Give it that task\'s full prompt, built exactly the way the buildPrompt function in docs/task-board-he.html builds it: the opening lines, the dependency line, the KIND text for its kind, its p text, and the REVIEW text for its kind with the task number filled in. Then tell me the session is open, and remind me to press "התחלתי" on the task board: ' + BOARD,
+    '- When I say "start task N": start a NEW session titled "Task #N" in this folder. Give it that task\'s full prompt, built exactly the way the buildPrompt function in docs/task-board-he.html builds it: the opening lines, the dependency line, the KIND text for its kind, its p text, and the REVIEW text for its kind with the task number filled in. Then tell me the session is open, and remind me to press "התחלתי" on the task board, where I mark my tasks with my personal code: ' + BOARD,
     '- The task session starts its own review session, "Review #N", before it submits anything. That is in its prompt. If a task session tells me the app refused to start the review session, start "Review #N" for it from here.',
     '- When a task session reports back, tell me in two or three lines what it did, what is waiting for me, and whether a pull request is open. When the task is finished and merged, remind me to press "סיימתי" on the board, and archive that task\'s sessions.',
     '- Sessions are only for tasks from the board and for their reviews. Never one for a pull request, or for a GitHub issue that is not on the board.',
@@ -672,50 +719,58 @@ img { max-width: 100%; }
     btn.onclick = function () { copy(START, btn, pre); };
   })();
 
-  /* ---------- connect: status lives in Supabase; anyone may read it, a team code is needed to change it ---------- */
+  /* ---------- connect: status lives in Supabase. Anyone may read it. Each person changes only their own tasks, with a personal code. ---------- */
   render();
   var cfg = window.BOARD_CONFIG || {};
-  if (!cfg.url || !cfg.key || !window.supabase) { setConn(cfg.url ? 'error' : 'preview'); return; }
+  if (!cfg.url || !cfg.key || /PASTE/.test(cfg.key) || !window.supabase) { setConn('preview'); return; }
   var sb = window.supabase.createClient(cfg.url, cfg.key, { auth: { persistSession: false, autoRefreshToken: false } });
-  var pass = '', passOk = false;
+  var pass = '';
   try { pass = localStorage.getItem('td-pass') || ''; } catch (e) {}
-  var form = document.getElementById('passForm'), input = document.getElementById('passInput'), msg = document.getElementById('passMsg');
+  var form = document.getElementById('passForm'), input = document.getElementById('passInput'), msg = document.getElementById('passMsg'), out = document.getElementById('passOut');
   setConn('connecting');
 
   function load() {
-    return sb.from('board_status').select('task,state,who').then(function (res) {
-      if (res.error) { if (!connected) setConn('error'); return; }
+    return Promise.all([
+      sb.from('board_status').select('task,state,who,updated_at'),
+      sb.from('board_log').select('task,state,who,at').order('at', { ascending: false }).limit(300)
+    ]).then(function (res) {
+      if (res[0].error) { if (!connected) setConn('error'); return; }
       connected = true;
       var next = {};
-      (res.data || []).forEach(function (r) {
-        if (BY[r.task] && (r.state === 'doing' || r.state === 'done')) next[r.task] = { state: r.state, who: OWNERS[r.who] ? r.who : '' };
+      (res[0].data || []).forEach(function (r) {
+        if (BY[r.task] && (r.state === 'doing' || r.state === 'done')) next[r.task] = { state: r.state, who: OWNERS[r.who] ? r.who : '', at: r.updated_at };
       });
       Object.keys(pending).forEach(function (n) { if (status[n]) next[n] = status[n]; else delete next[n]; });
-      status = next; setConn(passOk ? 'live' : 'nopass'); render();
+      status = next;
+      if (!res[1].error) log = (res[1].data || []).filter(function (r) { return OWNERS[r.who]; });
+      setConn(canWrite ? 'live' : 'nopass'); render();
     }, function () { if (!connected) setConn('error'); });
   }
-  function checkPass(p) {
-    return sb.rpc('board_check', { p_pass: p }).then(function (res) { return !res.error && res.data === true; }, function () { return false; });
+  function whoIs(p) {
+    return sb.rpc('board_check', { p_pass: p }).then(function (res) { return !res.error && OWNERS[res.data] ? res.data : ''; }, function () { return ''; });
   }
-  function applyPass(ok) {
-    passOk = ok; canWrite = ok; form.hidden = ok;
-    remoteSet = ok ? function (n, state) {
-      return sb.rpc('board_set', { p_pass: pass, p_task: n, p_state: state, p_who: me }).then(function (res) { if (res.error) throw res.error; });
+  function applyWho(who) {
+    var first = who && !me;
+    me = who; canWrite = !!who; form.hidden = !!who; out.hidden = !who;
+    remoteSet = who ? function (n, state) {
+      return sb.rpc('board_set', { p_pass: pass, p_task: n, p_state: state }).then(function (res) { if (res.error) throw res.error; });
     } : null;
-    if (connected) setConn(ok ? 'live' : 'nopass');
+    if (first && filter === 'all') { filter = who; }
+    if (connected) setConn(who ? 'live' : 'nopass');
     render();
   }
   form.addEventListener('submit', function (ev) {
     ev.preventDefault();
     var p = input.value.trim(); if (!p) return;
     msg.textContent = 'בודק…';
-    checkPass(p).then(function (ok) {
-      if (!ok) { msg.textContent = 'הקוד לא נכון. מבקשים אותו מעמית.'; return; }
-      pass = p; save('td-pass', p); input.value = ''; msg.textContent = ''; applyPass(true);
+    whoIs(p).then(function (who) {
+      if (!who) { msg.textContent = 'הקוד לא נכון. מבקשים אותו מעמית.'; return; }
+      pass = p; save('td-pass', p); input.value = ''; msg.textContent = ''; applyWho(who);
     });
   });
+  out.addEventListener('click', function () { pass = ''; try { localStorage.removeItem('td-pass'); } catch (e) {} applyWho(''); });
 
-  if (pass) checkPass(pass).then(function (ok) { if (!ok) pass = ''; applyPass(ok); }); else applyPass(false);
+  if (pass) whoIs(pass).then(function (who) { if (!who) pass = ''; applyWho(who); }); else applyWho('');
   load();
   sb.channel('board').on('postgres_changes', { event: '*', schema: 'public', table: 'board_status' }, load).subscribe();
   setInterval(load, 30000);
