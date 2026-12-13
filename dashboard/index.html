@@ -49,6 +49,20 @@
   section h2 { font-size: 17px; margin: 0 0 6px; }
   section p { margin: 0; color: var(--muted); }
   .pw { margin-top: 16px; max-width: 360px; }
+  .research-head { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+  .part { margin-top: 20px; }
+  .part h3 { font-size: 15px; margin: 0 0 6px; }
+  .part .note { font-size: 13px; color: var(--muted); margin: 0 0 6px; }
+  .brief { margin: 0; padding: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+           white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .items { list-style: none; margin: 0; padding: 0; }
+  .items li { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+  .items li:first-child { border-top: 0; }
+  .items .meta { font-size: 12px; color: var(--muted); }
+  .items .sym { font-weight: 600; margin-right: 6px; }
+  .items a { color: var(--accent); }
+  .tag { display: inline-block; font-size: 11px; padding: 0 6px; margin: 2px 4px 0 0; border: 1px solid var(--line);
+         border-radius: 10px; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -97,15 +111,39 @@
         <a href="#controls">Controls</a>
         <a href="#research">Research</a>
       </nav>
-      <!-- Each section is filled in by its own task. Keep the ids: the tab links and the tests use them. -->
+      <!-- Each section is filled in by its own task (Research: task #36). Keep the ids: the tab links and the tests use them. -->
       <section id="today" class="card"><h2>Today</h2>
         <p>Scanner hits, each candidate's path through the pipeline, open positions, orders, fills and the day's profit and loss, live. Built in task #33.</p></section>
       <section id="performance" class="card"><h2>Performance</h2>
         <p>Win rate, average result in units of risk, the equity curve, results per setup, and the Time Machine's odds against what happened. Built in task #34.</p></section>
       <section id="controls" class="card"><h2>Controls</h2>
         <p>The paper or live badge, pause, resume and kill, the working limits with their ceilings, and the audit log. Built in task #35.</p></section>
-      <section id="research" class="card"><h2>Research</h2>
-        <p>The pre-market brief, news, earnings summaries and Congress trades. Built in task #36.</p></section>
+      <!-- Task #36. Rows come from briefs and research_items, written by the scheduled jobs of task #28. -->
+      <section id="research" class="card">
+        <div class="research-head"><h2>Research</h2><button id="research-reload" type="button">Reload</button></div>
+        <p>The pre-market brief, news, earnings summaries and Congress trades for this desk. Times are New York time.</p>
+
+        <div id="research-brief" class="part"><h3>Pre-market brief</h3>
+          <p id="research-brief-note" class="note" hidden></p>
+          <pre id="research-brief-list" class="brief" hidden></pre>
+          <p id="research-brief-empty" class="note" hidden>No pre-market brief yet. The pre-market job (task #28) writes one each trading day at 08:30 New York time.</p>
+          <p id="research-brief-error" class="msg bad" role="alert" hidden></p></div>
+
+        <div id="research-news" class="part"><h3>News</h3>
+          <ul id="research-news-list" class="items"></ul>
+          <p id="research-news-empty" class="note" hidden>No news yet. The pre-market and research jobs (task #28) store headlines and SEC filings for the day's watched stocks and open positions.</p>
+          <p id="research-news-error" class="msg bad" role="alert" hidden></p></div>
+
+        <div id="research-earnings" class="part"><h3>Earnings summaries</h3>
+          <ul id="research-earnings-list" class="items"></ul>
+          <p id="research-earnings-empty" class="note" hidden>No earnings summaries yet. The scheduled jobs (task #28) store them for watched stocks that report.</p>
+          <p id="research-earnings-error" class="msg bad" role="alert" hidden></p></div>
+
+        <div id="research-congress" class="part"><h3>Congress trades</h3>
+          <ul id="research-congress-list" class="items"></ul>
+          <p id="research-congress-empty" class="note" hidden>No Congress trades yet. The research job (task #28) stores new STOCK Act filings three times a day.</p>
+          <p id="research-congress-error" class="msg bad" role="alert" hidden></p></div>
+      </section>
     </div>
   </div>
 
@@ -141,9 +179,124 @@
   window.addEventListener("hashchange", pickSection);
 
   var shownFor = null;
+  var deskId = null;
+
+  // ---- Research (task #36). Read only. Text from the database goes in through textContent only. ----
+  var RESEARCH = [
+    { part: "news", what: "news", kinds: ["headline", "filing"], max: 50 },
+    { part: "earnings", what: "earnings summaries", kinds: ["earnings"], max: 20 },
+    { part: "congress", what: "Congress trades", kinds: ["congress"], max: 50 }
+  ];
+  var ALL_PARTS = ["brief"].concat(RESEARCH.map(function (p) { return p.part; }));
+  var readNo = 0;  // a newer read (Reload, another login) makes an older one's answer be ignored
+
+  // A link from the database is used only if it is a plain web address.
+  function safeUrl(text) {
+    if (typeof text !== "string") return null;
+    try { var u = new URL(text); } catch (e) { return null; }
+    return (u.protocol === "https:" || u.protocol === "http:") ? u.href : null;
+  }
+
+  function nyTime(iso) {
+    if (!iso) return "";
+    var t = new Date(iso);
+    if (isNaN(t)) return "";
+    return t.toLocaleString("en-US", { timeZone: "America/New_York", year: "numeric", month: "short",
+                                        day: "numeric", hour: "numeric", minute: "2-digit" });
+  }
+  function nyToday() { return new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" }); }
+
+  function make(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = String(text);
+    return e;
+  }
+
+  function resetPart(part) {
+    $("research-" + part + "-list").replaceChildren();
+    show("research-" + part + "-empty", false);
+    show("research-" + part + "-error", false);
+    if (part === "brief") { show("research-brief-list", false); show("research-brief-note", false); }
+  }
+  function clearResearch() { readNo++; ALL_PARTS.forEach(resetPart); }
+  function partError(part, what) {
+    var e = $("research-" + part + "-error");
+    e.textContent = "Could not read " + what + ". Use Reload to try again.";
+    e.hidden = false;
+  }
+
+  function itemRow(r) {
+    var li = make("li");
+    if (r.symbol) li.appendChild(make("span", "sym", r.symbol));
+    var title = String(r.title || "(no title)");
+    if (safeUrl(r.url)) {
+      var a = make("a", null, title);
+      a.href = safeUrl(r.url);
+      a.target = "_blank"; a.rel = "noopener noreferrer";
+      li.appendChild(a);
+    } else {
+      li.appendChild(make("span", null, title));
+    }
+    var meta = [nyTime(r.published_at), r.kind === "filing" ? "SEC filing" : ""].filter(Boolean).join(" · ");
+    if (meta) { li.appendChild(make("br")); li.appendChild(make("span", "meta", meta)); }
+    if (Array.isArray(r.tags)) {
+      var tags = r.tags.filter(function (t) { return typeof t === "string" && t.trim(); }).slice(0, 8);
+      if (tags.length) {
+        var box = make("div");
+        tags.forEach(function (t) { box.appendChild(make("span", "tag", t.trim().slice(0, 40))); });
+        li.appendChild(box);
+      }
+    }
+    return li;
+  }
+
+  async function loadBrief(no) {
+    var r = await sb.from("briefs").select("trade_date, body").eq("desk_id", deskId).eq("kind", "premarket")
+      .order("trade_date", { ascending: false }).limit(1);
+    if (no !== readNo) return;
+    if (r.error) return partError("brief", "the pre-market brief");
+    if (!r.data.length) return show("research-brief-empty", true);
+    var b = r.data[0];
+    var note = "Brief for " + (b.trade_date || "an unknown day") + ".";
+    if (b.trade_date && b.trade_date !== nyToday()) note += " This is the most recent brief.";
+    $("research-brief-note").textContent = note;
+    show("research-brief-note", true);
+    $("research-brief-list").textContent = String(b.body || "(the brief has no text)");
+    show("research-brief-list", true);
+  }
+
+  async function loadItems(p, no) {
+    var r = await sb.from("research_items").select("id, kind, symbol, published_at, title, url, tags")
+      .eq("desk_id", deskId).in("kind", p.kinds)
+      .order("published_at", { ascending: false, nullsFirst: false }).order("id", { ascending: false }).limit(p.max);
+    if (no !== readNo) return;
+    if (r.error) return partError(p.part, p.what);
+    if (!r.data.length) return show("research-" + p.part + "-empty", true);
+    var list = $("research-" + p.part + "-list");
+    r.data.forEach(function (row) { list.appendChild(itemRow(row)); });
+  }
+
+  async function loadResearch() {
+    clearResearch();
+    if (!deskId) return;
+    var no = readNo;
+    var btn = $("research-reload"); btn.disabled = true;
+    // Each part fails on its own: one error does not hide the others.
+    function guard(job, part, what) {
+      return job.catch(function () { if (no === readNo) partError(part, what); });
+    }
+    var jobs = [guard(loadBrief(no), "brief", "the pre-market brief")].concat(
+      RESEARCH.map(function (p) { return guard(loadItems(p, no), p.part, p.what); }));
+    await Promise.all(jobs);
+    if (no === readNo) btn.disabled = false;
+  }
+  $("research-reload").addEventListener("click", loadResearch);
 
   function showLoggedOut() {
     shownFor = null;
+    deskId = null;
+    clearResearch();
     show("loading", false); show("app", false); show("login-form", true);
     show("password-form", false); show("desk", false); show("not-member", false);
   }
@@ -153,6 +306,7 @@
   async function showLoggedIn(session) {
     if (shownFor === session.user.id) return;
     shownFor = session.user.id;
+    deskId = null; clearResearch();
     show("loading", false); show("login-form", false); show("app", true);
     show("password-toggle", true);
     $("who").textContent = session.user.email || "";
@@ -166,8 +320,10 @@
     var d = await sb.from("desks").select("desk_id, name").in("desk_id", ids).order("desk_id").limit(1);
     if (d.error || !d.data.length) return fail("Could not read your desk. Reload the page to try again.");
     $("desk-name").textContent = d.data[0].name;
+    deskId = d.data[0].desk_id;
     show("desk", true);
     pickSection();
+    loadResearch();
   }
 
   // A failed read lets the next auth event (a token refresh) try again.
