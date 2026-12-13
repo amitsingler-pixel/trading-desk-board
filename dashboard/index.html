@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Trading Desk</title>
+<!-- Task #32: the dashboard skeleton. Source: dashboard/index.html in the private repo; published by dashboard/publish.sh.
+     config.js sits one folder up in the public repo and holds only the two public Supabase values. -->
+<script src="../config.js"></script>
+<!-- The integrity hash pins the exact file: a changed copy on the CDN is refused instead of run. -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"
+        integrity="sha384-GFr3yTh5lJznCbZfpTtXnwboFsxqtTQoeTZCRHhE0579KrRmlCzen5AA8ohaB5ug" crossorigin="anonymous"></script>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #16181d; --muted: #5c6370; --line: #dde1e7;
+    --accent: #1f5fd1; --accent-text: #ffffff; --bad: #b42318; --good: #157f3b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111317; --panel: #1a1d23; --text: #e8eaee; --muted: #9aa1ad; --line: #2c313a;
+            --accent: #6b9cff; --accent-text: #0b0d10; --bad: #ff8a80; --good: #6fdc8c; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  [hidden] { display: none !important; }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 24px 16px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 24px; }
+  .login { max-width: 360px; margin: 10vh auto 0; }
+  h1 { font-size: 20px; margin: 0 0 16px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 4px; }
+  input { width: 100%; padding: 9px 10px; font: inherit; color: var(--text); background: var(--bg);
+          border: 1px solid var(--line); border-radius: 6px; }
+  button { font: inherit; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--line);
+           background: var(--panel); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button:disabled { opacity: .6; cursor: default; }
+  .full { width: 100%; margin-top: 18px; }
+  .msg { font-size: 13px; margin: 10px 0 0; min-height: 1.2em; }
+  .msg.bad { color: var(--bad); } .msg.good { color: var(--good); }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+           margin-bottom: 16px; }
+  header .who { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  header .actions { display: flex; gap: 8px; }
+  nav { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px; overflow-x: auto; }
+  nav a { padding: 8px 12px; color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent;
+          white-space: nowrap; }
+  nav a[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); }
+  section h2 { font-size: 17px; margin: 0 0 6px; }
+  section p { margin: 0; color: var(--muted); }
+  .pw { margin-top: 16px; max-width: 360px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div id="loading" class="msg">Loading…</div>
+
+  <form id="login-form" class="card login" hidden>
+    <h1>Trading Desk</h1>
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="username" required>
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <button class="primary full" type="submit">Log in</button>
+    <p id="login-msg" class="msg" role="alert"></p>
+  </form>
+
+  <div id="app" hidden>
+    <header>
+      <div>
+        <h1 id="desk-name">Trading Desk</h1>
+        <div class="who">Logged in as <span id="who"></span></div>
+      </div>
+      <div class="actions">
+        <button id="password-toggle" type="button" hidden>Change password</button>
+        <button id="logout" type="button">Log out</button>
+      </div>
+    </header>
+
+    <form id="password-form" class="card pw" hidden>
+      <label for="new-password">New password (at least 12 characters)</label>
+      <input id="new-password" type="password" autocomplete="new-password" minlength="12" required>
+      <label for="new-password-again">New password again</label>
+      <input id="new-password-again" type="password" autocomplete="new-password" minlength="12" required>
+      <button class="primary full" type="submit">Save password</button>
+      <p id="password-msg" class="msg" role="alert"></p>
+    </form>
+
+    <p id="not-member" class="card" hidden>This login is not a member of any desk. Ask Amit to add you.</p>
+    <p id="app-error" class="msg bad" role="alert" hidden></p>
+
+    <div id="desk" hidden>
+      <nav aria-label="Sections">
+        <a href="#today">Today</a>
+        <a href="#performance">Performance</a>
+        <a href="#controls">Controls</a>
+        <a href="#research">Research</a>
+      </nav>
+      <!-- Each section is filled in by its own task. Keep the ids: the tab links and the tests use them. -->
+      <section id="today" class="card"><h2>Today</h2>
+        <p>Scanner hits, each candidate's path through the pipeline, open positions, orders, fills and the day's profit and loss, live. Built in task #33.</p></section>
+      <section id="performance" class="card"><h2>Performance</h2>
+        <p>Win rate, average result in units of risk, the equity curve, results per setup, and the Time Machine's odds against what happened. Built in task #34.</p></section>
+      <section id="controls" class="card"><h2>Controls</h2>
+        <p>The paper or live badge, pause, resume and kill, the working limits with their ceilings, and the audit log. Built in task #35.</p></section>
+      <section id="research" class="card"><h2>Research</h2>
+        <p>The pre-market brief, news, earnings summaries and Congress trades. Built in task #36.</p></section>
+    </div>
+  </div>
+
+</div>
+<script>
+(function () {
+  var SECTIONS = ["today", "performance", "controls", "research"];
+  var $ = function (id) { return document.getElementById(id); };
+  var cfg = window.BOARD_CONFIG || {};
+
+  function show(id, on) { $(id).hidden = !on; }
+  function say(id, text, kind) { var el = $(id); el.textContent = text || ""; el.className = "msg" + (kind ? " " + kind : ""); }
+
+  if (!cfg.url || !cfg.key || !window.supabase) {
+    say("loading", "The dashboard is not set up: config.js or the Supabase library did not load.", "bad");
+    return;
+  }
+
+  // The session is kept under its own key, apart from anything else on this site.
+  var sb = window.supabase.createClient(cfg.url, cfg.key, {
+    auth: { storageKey: "trading-desk-dashboard", persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
+  });
+
+  function pickSection() {
+    var name = (location.hash || "").slice(1);
+    if (SECTIONS.indexOf(name) < 0) name = SECTIONS[0];
+    SECTIONS.forEach(function (s) { show(s, s === name); });
+    document.querySelectorAll("nav a").forEach(function (a) {
+      if (a.getAttribute("href") === "#" + name) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    });
+  }
+  window.addEventListener("hashchange", pickSection);
+
+  var shownFor = null;
+
+  function showLoggedOut() {
+    shownFor = null;
+    show("loading", false); show("app", false); show("login-form", true);
+    show("password-form", false); show("desk", false); show("not-member", false);
+  }
+
+  // The access rules (supabase/migrations/0002_access_rules.sql) return only this login's own
+  // desk_members rows and the desks it belongs to. Nothing else is read and nothing is written.
+  async function showLoggedIn(session) {
+    if (shownFor === session.user.id) return;
+    shownFor = session.user.id;
+    show("loading", false); show("login-form", false); show("app", true);
+    show("password-toggle", true);
+    $("who").textContent = session.user.email || "";
+    show("app-error", false); show("desk", false); show("not-member", false);
+    $("desk-name").textContent = "Trading Desk";
+
+    var m = await sb.from("desk_members").select("desk_id").order("desk_id");
+    if (m.error) return fail("Could not read your desk. Reload the page to try again.");
+    if (!m.data.length) { show("not-member", true); return; }
+    var ids = m.data.map(function (r) { return r.desk_id; });
+    var d = await sb.from("desks").select("desk_id, name").in("desk_id", ids).order("desk_id").limit(1);
+    if (d.error || !d.data.length) return fail("Could not read your desk. Reload the page to try again.");
+    $("desk-name").textContent = d.data[0].name;
+    show("desk", true);
+    pickSection();
+  }
+
+  // A failed read lets the next auth event (a token refresh) try again.
+  function fail(text) { shownFor = null; var el = $("app-error"); el.textContent = text; el.hidden = false; }
+
+  // Fires once at start (INITIAL_SESSION) and on every log in or out. Supabase warns against calling
+  // its other methods inside this callback, so the work runs just after it.
+  sb.auth.onAuthStateChange(function (event, session) {
+    setTimeout(function () { if (session) showLoggedIn(session); else showLoggedOut(); }, 0);
+  });
+
+  $("login-form").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    var btn = e.target.querySelector("button"); btn.disabled = true; say("login-msg", "");
+    var r = await sb.auth.signInWithPassword({ email: $("email").value.trim(), password: $("password").value });
+    btn.disabled = false;
+    $("password").value = "";
+    if (!r.error) return;
+    if (r.error.status === 400) say("login-msg", "Wrong email or password.", "bad");
+    else say("login-msg", "Could not log in: " + (r.error.message || "no answer") + (r.error.status ? " (" + r.error.status + ")" : ""), "bad");
+  });
+
+  // Logs out on this browser only, not on the person's other devices.
+  $("logout").addEventListener("click", function () { sb.auth.signOut({ scope: "local" }); });
+
+  $("password-toggle").addEventListener("click", function () {
+    var f = $("password-form"); f.hidden = !f.hidden; say("password-msg", "");
+  });
+
+  $("password-form").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    var a = $("new-password"), b = $("new-password-again");
+    if (a.value !== b.value) return say("password-msg", "The two passwords are not the same.", "bad");
+    var btn = e.target.querySelector("button"); btn.disabled = true;
+    var r = await sb.auth.updateUser({ password: a.value });
+    btn.disabled = false; a.value = ""; b.value = "";
+    if (r.error) say("password-msg", "Not saved: " + r.error.message, "bad");
+    else say("password-msg", "Password saved.", "good");
+  });
+})();
+</script>
+</body>
+</html>
