@@ -478,7 +478,7 @@ img { max-width: 100%; }
   function shortTitle(t) { return '#' + t.n + ' ' + t.t; }
   function ownerLabel(o) { return OWNERS[o].label; }
   function save(key, value) { try { localStorage.setItem(key, value); } catch (e) {} }
-  function mayMark(t) { return canWrite && (me === 'amit' || t.o.indexOf(me) >= 0); }
+  function mayMark(t) { return canWrite; }
   function when(at) { var d = new Date(at); return isNaN(d) ? '' : d.toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); }
 
   function jump(n) {
@@ -722,7 +722,7 @@ img { max-width: 100%; }
     btn.onclick = function () { copy(START, btn, pre); };
   })();
 
-  /* ---------- connect: status lives in Supabase. Anyone may read it. Each person changes only their own tasks, with a personal code. ---------- */
+  /* ---------- connect: status lives in Supabase. Anyone may read it. Each of the three may mark any task, with a personal code. ---------- */
   render();
   var cfg = window.BOARD_CONFIG || {};
   if (!cfg.url || !cfg.key || /PASTE/.test(cfg.key) || !window.supabase) { setConn('preview'); return; }
