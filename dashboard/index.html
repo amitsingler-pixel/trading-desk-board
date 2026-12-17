@@ -63,6 +63,22 @@
   .items a { color: var(--accent); }
   .tag { display: inline-block; font-size: 11px; padding: 0 6px; margin: 2px 4px 0 0; border: 1px solid var(--line);
          border-radius: 10px; color: var(--muted); }
+  .periods { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .periods button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+  .nums { margin: 0; }
+  .nums div { display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: space-between; padding: 6px 0;
+              border-top: 1px solid var(--line); }
+  .nums div:first-child { border-top: 0; }
+  .nums dt { color: var(--muted); }
+  .nums dd { margin: 0; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  .nums dd.rows { flex-basis: 100%; text-align: left; }
+  .nums.headline div { display: block; }
+  .nums.headline dd { text-align: left; font-size: 24px; font-weight: 600; }
+  .rows ul { list-style: none; margin: 0; padding: 0; }
+  .rows li { display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: space-between; padding: 2px 0; }
+  .curve { display: block; width: 100%; height: 160px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+  .curve polyline { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .curve line { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
 </style>
 </head>
 <body>
@@ -114,8 +130,71 @@
       <!-- Each section is filled in by its own task (Research: task #36). Keep the ids: the tab links and the tests use them. -->
       <section id="today" class="card"><h2>Today</h2>
         <p>Scanner hits, each candidate's path through the pipeline, open positions, orders, fills and the day's profit and loss, live. Built in task #33.</p></section>
-      <section id="performance" class="card"><h2>Performance</h2>
-        <p>Win rate, average result in units of risk, the equity curve, results per setup, and the Time Machine's odds against what happened. Built in task #34.</p></section>
+      <!-- Task #34. The numbers are the ones in docs/performance.md (task #31). Rows come from trades, written by the
+           end-of-day job of task #28, with candidates and limits beside them. -->
+      <section id="performance" class="card">
+        <div class="research-head"><h2>Performance</h2><button id="perf-reload" type="button">Reload</button></div>
+        <p>The numbers the partners judge the desk by (docs/performance.md), worked out from the desk's closed trades. Times are New York time. Nothing here is financial advice.</p>
+        <div class="periods" role="group" aria-label="Period">
+          <button id="perf-period-all" type="button" aria-pressed="true" disabled>All trades</button>
+          <button id="perf-period-week" type="button" aria-pressed="false" disabled>This week</button>
+          <button id="perf-period-last" type="button" aria-pressed="false" disabled>Last week</button>
+        </div>
+        <p id="perf-empty" class="note part" hidden>No closed trades yet. The end-of-day job (task #28) writes each closed paper trade; the numbers and the equity curve appear here after the first one.</p>
+        <p id="perf-error" class="msg bad" role="alert" hidden></p>
+
+        <div id="perf-shown" hidden>
+          <p class="note part" aria-live="polite"><span id="perf-count"></span> The numbers are read as real only after 30 closed trades.</p>
+          <p id="perf-skipped" class="note" hidden></p>
+          <p id="perf-more" class="note" hidden></p>
+          <p id="perf-none" class="note" hidden>No closed trades in this period.</p>
+        </div>
+
+        <div id="perf-body" hidden>
+        <div class="part">
+          <dl class="nums headline">
+            <div><dt>Net profit</dt> <dd id="perf-net"></dd></div>
+            <div><dt>Win rate</dt> <dd id="perf-winrate"></dd></div></dl></div>
+
+        <div class="part"><h3>Equity curve</h3>
+          <p class="note">The running total of the closed trades' results in this period, one step for each trade, starting from $0.</p>
+          <div id="perf-curve"></div>
+          <p id="perf-curve-note" class="note"></p></div>
+
+        <div class="part"><h3>1. How much we made</h3>
+          <dl class="nums">
+            <div><dt>Average result in R</dt> <dd id="perf-avg-r"></dd></div>
+            <div><dt>Profit per trade</dt> <dd id="perf-per-trade"></dd></div></dl></div>
+
+        <div class="part"><h3>2. How steady it is</h3>
+          <dl class="nums">
+            <div><dt>Average win against average loss</dt> <dd id="perf-win-loss"></dd></div>
+            <div><dt>Profit factor</dt> <dd id="perf-profit-factor"></dd></div></dl></div>
+
+        <div class="part"><h3>3. How much it hurts when it goes wrong</h3>
+          <dl class="nums">
+            <div><dt>Biggest losing streak</dt> <dd id="perf-streak"></dd></div>
+            <div><dt>Drawdown</dt> <dd id="perf-drawdown"></dd></div>
+            <div><dt>Worst day</dt> <dd id="perf-worst-day"></dd></div></dl></div>
+
+        <div class="part"><h3>4. Where it works</h3>
+          <dl class="nums">
+            <div><dt>Results per setup</dt> <dd id="perf-setups" class="rows"></dd></div>
+            <div><dt>Results by time of day</dt> <dd id="perf-times" class="rows"></dd></div></dl></div>
+
+        <div class="part"><h3>5. Do the plan and the reality agree</h3>
+          <dl class="nums">
+            <div><dt>Time Machine odds against what happened</dt> <dd id="perf-odds" class="rows"></dd></div>
+            <div><dt>How the trades ended</dt> <dd id="perf-endings"></dd></div>
+            <div><dt>Fill gap</dt> <dd id="perf-fill-gap"></dd></div></dl></div>
+
+        <div class="part"><h3>6. Did we follow the rules</h3>
+          <dl class="nums">
+            <div><dt>Trades that passed every check</dt> <dd id="perf-passed"></dd></div>
+            <div><dt>Closed by the flat-by time</dt> <dd id="perf-flat-by"></dd></div>
+            <div><dt>Days over the loss limit</dt> <dd id="perf-days-over"></dd></div></dl></div>
+        </div>
+      </section>
       <section id="controls" class="card"><h2>Controls</h2>
         <p>The paper or live badge, pause, resume and kill, the working limits with their ceilings, and the audit log. Built in task #35.</p></section>
       <!-- Task #36. Rows come from briefs and research_items, written by the scheduled jobs of task #28. -->
@@ -293,10 +372,356 @@
   }
   $("research-reload").addEventListener("click", loadResearch);
 
+  // ---- Performance (task #34). Read only. The numbers are those of docs/performance.md, worked out from the
+  // desk's closed trades. No number is coloured good or bad: the partners have set no bar yet. ----
+
+  // The arithmetic, apart from the page and the database, so that the tests can run it.
+  // PERF-MATH-BEGIN
+  var SETUP_NAMES = { orb: "Opening-range breakout" };   // any other setup is shown by the name the plan gives it
+  var NONE = "—";
+  var ENDINGS = ["target", "stop", "flatten", "kill"];
+
+  function perfNum(v) {
+    if (typeof v === "string" && v.trim() !== "") v = Number(v);
+    return (typeof v === "number" && isFinite(v)) ? v : null;
+  }
+  function perfMean(list) {
+    return list.length ? list.reduce(function (a, b) { return a + b; }, 0) / list.length : null;
+  }
+  function perfCents(v) { return Math.round(v * 100) / 100; }
+
+  // "YYYY-MM-DD" and "HH:MM" in New York for a moment, or null.
+  function perfNyParts(iso) {
+    if (!iso) return null;
+    var t = new Date(iso);
+    if (isNaN(t)) return null;
+    return { day: t.toLocaleDateString("en-CA", { timeZone: "America/New_York" }),
+             clock: t.toLocaleTimeString("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hour12: false }) };
+  }
+
+  // The Monday of the week a day is in, moved by whole weeks. Days are "YYYY-MM-DD" and compare as text.
+  function perfMonday(day, weeks) {
+    var t = new Date(day + "T00:00:00Z");
+    if (isNaN(t)) return null;
+    t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7) + 7 * (weeks || 0));
+    return t.toISOString().slice(0, 10);
+  }
+
+  // A week is Monday to Sunday, by the trade's own trading day.
+  function perfPeriod(trades, period, today) {
+    if (period !== "week" && period !== "last") return trades.slice();
+    var from = perfMonday(today, period === "last" ? -1 : 0);
+    var to = perfMonday(today, period === "last" ? 0 : 1);
+    if (!from || !to) return [];
+    return trades.filter(function (t) { return typeof t.trade_date === "string" && t.trade_date >= from && t.trade_date < to; });
+  }
+
+  // Net profit, average R and win rate for one group of trades: the "same numbers" of group 4.
+  function perfGroup(name, list) {
+    var rs = list.map(function (t) { return perfNum(t.r_multiple); }).filter(function (r) { return r !== null; });
+    return { name: name, n: list.length,
+             net: perfCents(list.reduce(function (a, t) { return a + t.pnl; }, 0)),
+             avgR: perfMean(rs),
+             winRate: list.length ? list.filter(function (t) { return t.pnl > 0; }).length / list.length : null };
+  }
+  function perfGroups(list, nameOf, order) {
+    var names = [], by = Object.create(null);
+    list.forEach(function (t) {
+      var name = nameOf(t);
+      if (!by[name]) { by[name] = []; names.push(name); }
+      by[name].push(t);
+    });
+    names.sort(function (a, b) {
+      var ia = order.indexOf(a), ib = order.indexOf(b);
+      return (ia < 0 ? order.length : ia) - (ib < 0 ? order.length : ib) || (a < b ? -1 : a > b ? 1 : 0);
+    });
+    return names.map(function (name) { return perfGroup(name, by[name]); });
+  }
+
+  // trades: rows of the trades table. cands: the candidates that passed, with the plan's setup and entry and the
+  // Time Machine's odds. limits: { realised_loss_breaker_usd, flat_by }. A missing value is left out of its
+  // number and never counted as zero; a number with nothing to work from is null.
+  function perfStats(trades, cands, limits) {
+    limits = limits || {};
+    var list = [];
+    trades.forEach(function (t) {
+      var pnl = perfNum(t.pnl);
+      if (pnl === null) return;
+      var copy = {};
+      Object.keys(t).forEach(function (k) { copy[k] = t[k]; });
+      copy.pnl = pnl;
+      list.push(copy);
+    });
+    list.sort(function (a, b) {
+      var ka = String(a.trade_date || "") + "|" + String(a.closed_at || ""), kb = String(b.trade_date || "") + "|" + String(b.closed_at || "");
+      return ka < kb ? -1 : ka > kb ? 1 : (perfNum(a.id) || 0) - (perfNum(b.id) || 0);
+    });
+    var cand = Object.create(null);
+    cands.forEach(function (c) { cand[c.trade_date + "|" + c.symbol] = c; });
+    function candOf(t) { return cand[t.trade_date + "|" + t.symbol] || null; }
+
+    var n = list.length;
+    var wins = list.filter(function (t) { return t.pnl > 0; }).map(function (t) { return t.pnl; });
+    var losses = list.filter(function (t) { return t.pnl < 0; }).map(function (t) { return t.pnl; });
+    var net = list.reduce(function (a, t) { return a + t.pnl; }, 0);
+    var won = wins.reduce(function (a, b) { return a + b; }, 0), lost = -losses.reduce(function (a, b) { return a + b; }, 0);
+    var rs = list.map(function (t) { return perfNum(t.r_multiple); }).filter(function (r) { return r !== null; });
+
+    var curve = [0], total = 0, peak = 0, drawdown = 0, run = 0, streak = 0, days = Object.create(null), dayOrder = [];
+    list.forEach(function (t) {
+      total += t.pnl;
+      curve.push(perfCents(total));
+      if (total > peak) peak = total;
+      if (peak - total > drawdown) drawdown = peak - total;
+      run = t.pnl < 0 ? run + 1 : 0;
+      if (run > streak) streak = run;
+      var day = String(t.trade_date || "");
+      if (!(day in days)) { days[day] = 0; dayOrder.push(day); }
+      days[day] += t.pnl;
+    });
+    // Days are compared in whole cents, so a day that nets to nothing is never a losing day.
+    var worstDay = null;
+    dayOrder.forEach(function (day) {
+      days[day] = perfCents(days[day]);
+      if (days[day] < 0 && (!worstDay || days[day] < worstDay.pnl)) worstDay = { day: day, pnl: days[day] };
+    });
+    var breaker = perfNum(limits.realised_loss_breaker_usd);
+    var daysOver = (breaker === null || !n) ? null
+      : dayOrder.filter(function (day) { return days[day] < -breaker; }).length;
+
+    var setups = perfGroups(list, function (t) {
+      var c = candOf(t), key = c && typeof c.setup === "string" ? c.setup.trim() : "";
+      if (!key) return "Setup not recorded";
+      return Object.prototype.hasOwnProperty.call(SETUP_NAMES, key) ? SETUP_NAMES[key] : key.slice(0, 40);
+    }, ["Opening-range breakout"]);
+    var times = perfGroups(list, function (t) {
+      var p = perfNyParts(t.opened_at);
+      return !p ? "Entry time not recorded" : p.clock < "12:00" ? "Morning" : "Afternoon";
+    }, ["Morning", "Afternoon"]);
+
+    var withOdds = list.filter(function (t) {
+      var c = candOf(t);
+      return c && perfNum(c.p_target) !== null && perfNum(c.p_stop) !== null;
+    });
+    var odds = { n: withOdds.length, pTarget: null, pStop: null, target: null, stop: null };
+    if (withOdds.length) {
+      odds.pTarget = perfMean(withOdds.map(function (t) { return perfNum(candOf(t).p_target); }));
+      odds.pStop = perfMean(withOdds.map(function (t) { return perfNum(candOf(t).p_stop); }));
+      odds.target = withOdds.filter(function (t) { return t.exit_reason === "target"; }).length / withOdds.length;
+      odds.stop = withOdds.filter(function (t) { return t.exit_reason === "stop"; }).length / withOdds.length;
+    }
+    var endings = { target: 0, stop: 0, flatten: 0, kill: 0, other: 0 };
+    list.forEach(function (t) { endings[ENDINGS.indexOf(t.exit_reason) < 0 ? "other" : t.exit_reason]++; });
+
+    var gaps = [];
+    list.forEach(function (t) {
+      var c = candOf(t), planned = c ? perfNum(c.plan_entry) : null, filled = perfNum(t.entry_price);
+      if (planned !== null && filled !== null) gaps.push(filled - planned);
+    });
+
+    var flatBy = typeof limits.flat_by === "string" && /^\d\d:\d\d$/.test(limits.flat_by) ? limits.flat_by : null;
+    var timed = 0, inTime = 0;
+    list.forEach(function (t) {
+      var p = perfNyParts(t.closed_at);
+      if (!p || !flatBy) return;
+      timed++;
+      if (p.day === t.trade_date && p.clock <= flatBy) inTime++;
+    });
+
+    return {
+      n: n, noResult: trades.length - n, net: perfCents(net), winRate: n ? wins.length / n : null,
+      avgR: perfMean(rs), rCount: rs.length, perTrade: n ? net / n : null,
+      avgWin: perfMean(wins), avgLoss: perfMean(losses), profitFactor: lost > 0 ? won / lost : null,
+      streak: streak, drawdown: perfCents(drawdown), worstDay: worstDay, breaker: breaker, daysOver: daysOver,
+      setups: setups, times: times, odds: odds, endings: endings,
+      fillGap: { n: gaps.length, avg: perfMean(gaps) },
+      passed: n ? list.filter(function (t) { return !!candOf(t); }).length / n : null,
+      flatBy: { n: timed, share: timed ? inTime / timed : null, time: flatBy },
+      curve: curve
+    };
+  }
+
+  // How a number is written. A number with nothing to work from is a dash.
+  function usd(v) {
+    if (v === null || v === undefined) return NONE;
+    var cents = Math.round(Math.abs(v) * 100) / 100;
+    return (v < 0 && cents > 0 ? "-" : "") + "$" + cents.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function pct(v) { return (v === null || v === undefined) ? NONE : (v * 100).toFixed(1) + "%"; }
+  function inR(v) {
+    if (v === null || v === undefined) return NONE;
+    var r = Math.round(v * 100) / 100;
+    return (r > 0 ? "+" : "") + (r === 0 ? 0 : r).toFixed(2) + "R";
+  }
+  function count(nr, one, many) { return nr + " " + (nr === 1 ? one : many); }
+  // PERF-MATH-END
+
+  var PERF_MAX = 1000;          // closed trades read at most, newest first
+  var PERF_PERIODS = ["all", "week", "last"];
+  var PERF_VALUES = ["net", "winrate", "avg-r", "per-trade", "win-loss", "profit-factor", "streak", "drawdown",
+                     "worst-day", "setups", "times", "odds", "endings", "fill-gap", "passed", "flat-by", "days-over"];
+  var perfNo = 0;               // a newer read (Reload, another login) makes an older one's answer be ignored
+  var perfData = null;          // { trades, cands, limits } of the desk on screen, or null
+  var perfChosen = "all";
+
+  function perfSet(key, text) { $("perf-" + key).textContent = text; }
+  function perfRow(label, text) {
+    var li = make("li");
+    li.appendChild(make("span", null, label));
+    li.appendChild(make("span", null, text));
+    return li;
+  }
+  function perfRows(key, rows) {
+    var ul = make("ul");
+    rows.forEach(function (r) { ul.appendChild(perfRow(r[0], r[1])); });
+    $("perf-" + key).replaceChildren(ul);
+  }
+  function groupText(g) {
+    return count(g.n, "trade", "trades") + " · net " + usd(g.net) + " · average " + inR(g.avgR) + " · win rate " + pct(g.winRate);
+  }
+
+  function drawCurve(curve) {
+    var NS = "http://www.w3.org/2000/svg", W = 600, H = 160, PAD = 8;
+    var lo = Math.min.apply(null, curve), hi = Math.max.apply(null, curve);
+    var span = (hi - lo) || 1, steps = Math.max(curve.length - 1, 1);
+    function y(v) { return (PAD + (H - 2 * PAD) * (hi - v) / span).toFixed(1); }
+    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "curve");
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+    svg.setAttribute("preserveAspectRatio", "none");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-labelledby", "perf-curve-note");   // the sentence under the curve says what it shows
+    var last = curve[curve.length - 1];
+    var words = "Running total over " + count(curve.length - 1, "trade", "trades") + ": ends at " + usd(last) +
+                ", highest " + usd(hi) + ", lowest " + usd(lo) + ".";
+    var zero = document.createElementNS(NS, "line");
+    zero.setAttribute("x1", "0"); zero.setAttribute("x2", String(W));
+    zero.setAttribute("y1", y(0)); zero.setAttribute("y2", y(0));
+    svg.appendChild(zero);
+    var line = document.createElementNS(NS, "polyline");
+    line.setAttribute("points", curve.map(function (v, i) { return (W * i / steps).toFixed(1) + "," + y(v); }).join(" "));
+    svg.appendChild(line);
+    $("perf-curve").replaceChildren(svg);
+    $("perf-curve-note").textContent = words + " The dashed line is $0.";
+  }
+
+  function renderPerformance() {
+    PERF_PERIODS.forEach(function (p) { $("perf-period-" + p).setAttribute("aria-pressed", String(p === perfChosen)); });
+    if (!perfData) return;
+    var all = perfData.trades.filter(function (t) { return perfNum(t.pnl) !== null; }).length;
+    var s = perfStats(perfPeriod(perfData.trades, perfChosen, nyToday()), perfData.cands, perfData.limits);
+    $("perf-count").textContent = "Closed trades in this period: " + s.n +
+      (perfChosen === "all" ? "." : " (" + all + " in all).");
+    $("perf-skipped").textContent = s.noResult
+      ? count(s.noResult, "closed trade in this period has", "closed trades in this period have") + " no recorded result and " +
+        (s.noResult === 1 ? "is" : "are") + " left out of every number."
+      : "";
+    show("perf-skipped", s.noResult > 0);
+    show("perf-shown", true);
+    show("perf-none", !s.n);
+    show("perf-body", s.n > 0);
+    if (!s.n) return;
+
+    perfSet("net", usd(s.net));
+    perfSet("winrate", pct(s.winRate));
+    perfSet("avg-r", s.avgR === null ? NONE
+      : inR(s.avgR) + (s.rCount < s.n ? " (from the " + s.rCount + " with a recorded R)" : ""));
+    perfSet("per-trade", usd(s.perTrade));
+    perfSet("win-loss", usd(s.avgWin) + " against " + usd(s.avgLoss));
+    perfSet("profit-factor", s.profitFactor === null ? NONE + " (no losing trade to divide by)" : s.profitFactor.toFixed(2));
+    perfSet("streak", count(s.streak, "losing trade in a row", "losing trades in a row"));
+    perfSet("drawdown", usd(s.drawdown));
+    var breaker = s.breaker === null ? "the realised-loss breaker could not be read" : "realised-loss breaker " + usd(s.breaker);
+    perfSet("worst-day", s.worstDay ? usd(s.worstDay.pnl) + " on " + s.worstDay.day + " (" + breaker + ")"
+                                    : "No losing day (" + breaker + ")");
+    perfRows("setups", s.setups.map(function (g) { return [g.name, groupText(g)]; }));
+    perfRows("times", s.times.map(function (g) { return [g.name, groupText(g)]; }));
+    if (s.odds.n) {
+      perfRows("odds", [
+        ["Target first", "odds " + pct(s.odds.pTarget) + " · happened " + pct(s.odds.target)],
+        ["Stop first", "odds " + pct(s.odds.pStop) + " · happened " + pct(s.odds.stop)],
+        ["Compared over", count(s.odds.n, "trade", "trades") + " with recorded odds, of " + s.n]]);
+    } else {
+      perfRows("odds", [["No Time Machine odds are recorded for these trades.", ""]]);
+    }
+    var e = s.endings;
+    perfSet("endings", e.target + " at the target · " + e.stop + " at the stop · " + e.flatten + " at the flat-by time" +
+      (e.kill ? " · " + e.kill + " by the kill switch" : "") + (e.other ? " · " + e.other + " not recorded" : ""));
+    perfSet("fill-gap", s.fillGap.n ? usd(s.fillGap.avg) + " a share on average (fill minus plan, " + count(s.fillGap.n, "trade", "trades") + ")"
+                                    : NONE + " (no planned entry price recorded)");
+    perfSet("passed", pct(s.passed));
+    perfSet("flat-by", s.flatBy.share === null ? NONE + " (the flat-by time or the closing times could not be read)"
+      : pct(s.flatBy.share) + " (by " + s.flatBy.time + ", " + count(s.flatBy.n, "trade", "trades") + ")");
+    perfSet("days-over", s.daysOver === null ? NONE + " (the realised-loss breaker could not be read)"
+      : count(s.daysOver, "day", "days"));
+    drawCurve(s.curve);
+  }
+
+  function clearPerformance() {
+    perfNo++;
+    perfData = null;
+    PERF_PERIODS.forEach(function (p) { $("perf-period-" + p).disabled = true; });
+    ["empty", "error", "shown", "none", "more", "skipped", "body"].forEach(function (k) { show("perf-" + k, false); });
+    PERF_VALUES.forEach(function (k) { $("perf-" + k).replaceChildren(); });
+    $("perf-curve").replaceChildren();
+    $("perf-curve-note").textContent = ""; $("perf-count").textContent = ""; $("perf-more").textContent = "";
+    $("perf-skipped").textContent = "";
+  }
+  function perfError() {
+    show("perf-shown", false); show("perf-body", false);
+    var e = $("perf-error");
+    e.textContent = "Could not read the performance numbers. Use Reload to try again.";
+    e.hidden = false;
+  }
+
+  async function loadPerformance() {
+    clearPerformance();
+    if (!deskId) return;
+    var no = perfNo;
+    var btn = $("perf-reload"); btn.disabled = true;
+    try {
+      var t = await sb.from("trades").select("id, trade_date, symbol, entry_price, pnl, r_multiple, exit_reason, opened_at, closed_at")
+        .eq("desk_id", deskId).order("trade_date", { ascending: false }).order("id", { ascending: false }).limit(PERF_MAX);
+      if (no !== perfNo) return;
+      if (t.error) return perfError();
+      if (!t.data.length) return show("perf-empty", true);
+      // Candidates are read back to the oldest trade read, so that each trade read can find its own.
+      var oldest = String(t.data[t.data.length - 1].trade_date);
+      var candidates = sb.from("candidates").select("trade_date, symbol, setup:plan->>setup, plan_entry:plan->entry, p_target:simulation->mc->p_target, p_stop:simulation->mc->p_stop")
+        .eq("desk_id", deskId).eq("outcome", "passed").gte("trade_date", oldest)
+        .order("trade_date", { ascending: false }).order("id", { ascending: false }).limit(PERF_MAX);
+      var twoLimits = sb.from("limits").select("key, value").eq("desk_id", deskId).in("key", ["realised_loss_breaker_usd", "flat_by"]).limit(2);
+      var got = await Promise.all([candidates, twoLimits]);
+      if (no !== perfNo) return;
+      var c = got[0], l = got[1];
+      if (c.error || l.error) return perfError();
+      var limits = {};
+      l.data.forEach(function (row) { limits[row.key] = row.value; });
+      perfData = { trades: t.data, cands: c.data, limits: limits };
+      var more = [];
+      if (t.data.length >= PERF_MAX) more.push("Only the newest " + PERF_MAX + " closed trades are read; older ones are left out of every number.");
+      if (c.data.length >= PERF_MAX) more.push("Only the newest " + PERF_MAX + " passed candidates are read; older trades may show no setup, odds or planned entry.");
+      $("perf-more").textContent = more.join(" ");
+      show("perf-more", more.length > 0);
+      PERF_PERIODS.forEach(function (p) { $("perf-period-" + p).disabled = false; });
+      renderPerformance();
+    } catch (e) {
+      // No network, or an answer in a shape the page does not know: an error, never a blank view.
+      if (no === perfNo) perfError();
+    } finally {
+      if (no === perfNo) btn.disabled = false;
+    }
+  }
+  $("perf-reload").addEventListener("click", loadPerformance);
+  PERF_PERIODS.forEach(function (p) {
+    $("perf-period-" + p).addEventListener("click", function () { perfChosen = p; renderPerformance(); });
+  });
+
   function showLoggedOut() {
     shownFor = null;
     deskId = null;
     clearResearch();
+    clearPerformance();
     show("loading", false); show("app", false); show("login-form", true);
     show("password-form", false); show("desk", false); show("not-member", false);
   }
@@ -306,7 +731,7 @@
   async function showLoggedIn(session) {
     if (shownFor === session.user.id) return;
     shownFor = session.user.id;
-    deskId = null; clearResearch();
+    deskId = null; clearResearch(); clearPerformance();
     show("loading", false); show("login-form", false); show("app", true);
     show("password-toggle", true);
     $("who").textContent = session.user.email || "";
@@ -324,6 +749,7 @@
     show("desk", true);
     pickSection();
     loadResearch();
+    loadPerformance();
   }
 
   // A failed read lets the next auth event (a token refresh) try again.
