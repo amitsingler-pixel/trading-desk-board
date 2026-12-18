@@ -78,6 +78,8 @@
   .rows li { display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: space-between; padding: 2px 0; }
   .curve { display: block; width: 100%; height: 160px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
   .curve polyline { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .badge { display: inline-block; padding: 1px 10px; border: 1px solid var(--line); border-radius: 10px;
+           font-weight: 600; letter-spacing: .04em; }
   .curve line { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
 </style>
 </head>
@@ -195,8 +197,50 @@
             <div><dt>Days over the loss limit</dt> <dd id="perf-days-over"></dd></div></dl></div>
         </div>
       </section>
-      <section id="controls" class="card"><h2>Controls</h2>
-        <p>The paper or live badge, pause, resume and kill, the working limits with their ceilings, and the audit log. Built in task #35.</p></section>
+      <!-- Task #35. Reads controls, limits and audit_log. The only writes on the whole page are here: pause and resume
+           through the database function desk_set_state (migration 0005), kill through the function dashboard-kill,
+           which holds the GitHub token the page must never hold. Nothing here can change a limit or the mode. -->
+      <section id="controls" class="card">
+        <div class="research-head"><h2>Controls</h2><button id="ctl-reload" type="button">Reload</button></div>
+        <p>The desk's trading state, its working limits and every change to either. Times are New York time. Nothing on this page can change a limit or switch paper to live.</p>
+
+        <div id="ctl-state" class="part"><h3>Trading state</h3>
+          <p id="ctl-state-empty" class="note" hidden>No trading state for this desk yet. The database's first migration creates it, paused; ask Amit.</p>
+          <p id="ctl-state-error" class="msg bad" role="alert" hidden></p>
+          <div id="ctl-state-list" hidden>
+            <dl class="nums">
+              <div><dt>Mode, as the engine last reported it</dt> <dd><span id="ctl-mode" class="badge"></span></dd></div>
+              <div><dt>Trading</dt> <dd id="ctl-trading"></dd></div>
+              <div><dt>Reason</dt> <dd id="ctl-reason"></dd></div>
+              <div><dt>Last changed</dt> <dd id="ctl-changed"></dd></div></dl>
+            <div class="periods" role="group" aria-label="Change the trading state">
+              <button id="ctl-pause" type="button" disabled>Pause</button>
+              <button id="ctl-resume" type="button" disabled>Resume</button>
+              <button id="ctl-kill" type="button" disabled>Kill</button>
+            </div>
+            <div id="ctl-confirm" class="part" role="group" aria-live="polite" aria-label="Confirm" hidden>
+              <p id="ctl-confirm-text" class="note"></p>
+              <div class="periods">
+                <button id="ctl-confirm-yes" type="button" class="primary"></button>
+                <button id="ctl-confirm-no" type="button">Cancel</button>
+              </div>
+            </div>
+            <p id="ctl-action-msg" class="msg" role="alert"></p>
+            <p class="note">Pause stops new entries from the next run. Kill stops new entries and starts the workflow that closes every open position. Resume turns trading back on. The same three commands work in the Telegram group.</p>
+          </div></div>
+
+        <div id="ctl-limits" class="part"><h3>Working limits</h3>
+          <p class="note">Read only: changed only by Amit. Each limit also has a ceiling that the engine enforces; the ceilings are not shown here yet.</p>
+          <dl id="ctl-limits-list" class="nums"></dl>
+          <p id="ctl-limits-empty" class="note" hidden>No working limits yet. The engine copies the rulebook's starting values in on its first run (task #28).</p>
+          <p id="ctl-limits-error" class="msg bad" role="alert" hidden></p></div>
+
+        <div id="ctl-audit" class="part"><h3>Audit log</h3>
+          <p id="ctl-audit-note" class="note" hidden></p>
+          <ul id="ctl-audit-list" class="items"></ul>
+          <p id="ctl-audit-empty" class="note" hidden>No changes yet. Every change to the trading state or to a working limit is listed here, with who made it.</p>
+          <p id="ctl-audit-error" class="msg bad" role="alert" hidden></p></div>
+      </section>
       <!-- Task #36. Rows come from briefs and research_items, written by the scheduled jobs of task #28. -->
       <section id="research" class="card">
         <div class="research-head"><h2>Research</h2><button id="research-reload" type="button">Reload</button></div>
@@ -717,21 +761,268 @@
     $("perf-period-" + p).addEventListener("click", function () { perfChosen = p; renderPerformance(); });
   });
 
+  // ---- Controls (task #35). Reads controls, limits and audit_log. The page's only writes are the three buttons:
+  // pause and resume ask the database function desk_set_state, kill asks the function dashboard-kill. Neither can
+  // change a limit or the mode, and the page holds no key but the public one. ----
+
+  // What is shown and which button may be pressed, apart from the page and the database, so that the tests can run it.
+  // CTL-MATH-BEGIN
+  // The Telegram webhook's rules (supabase/functions/telegram-webhook/rules.json); the database checks them again.
+  var CTL_FROM = {"pause": ["on"], "resume": ["paused", "killed"], "kill": ["on", "paused", "killed"]};
+  var CTL_STATES = { on: "On", paused: "Paused", killed: "Killed" };
+  // The thirteen limits in the engine's order (engine/settings.py, LIMIT_KEYS), and how each value is written.
+  var CTL_LIMITS = [
+    ["budget", "Budget", "usd"],
+    ["max_loss_per_trade_usd", "Largest loss on one trade", "usd"],
+    ["max_daily_loss_usd", "Largest planned loss in a day", "usd"],
+    ["realised_loss_breaker_usd", "Realised loss that stops the day", "usd"],
+    ["max_trades_per_day", "Trades in a day, at most", "count"],
+    ["max_orders_per_day", "Orders in a day, at most", "count"],
+    ["min_reward_risk", "Smallest reward to risk", "ratio"],
+    ["cash_buffer_pct", "Cash kept aside", "pct"],
+    ["max_position_pct", "Largest position", "pct"],
+    ["max_order_usd", "Largest order", "usd"],
+    ["no_entries_before", "No entries before", "time"],
+    ["no_entries_after", "No entries after", "time"],
+    ["flat_by", "Flat by", "time"]
+  ];
+
+  function ctlAllowed(command, state) {
+    return Object.prototype.hasOwnProperty.call(CTL_FROM, command) && CTL_FROM[command].indexOf(state) >= 0;
+  }
+  // "PAPER" or "LIVE" only for those two words; anything else is not a mode the page knows.
+  function ctlMode(v) { return (v === "paper" || v === "live") ? v.toUpperCase() : "Not reported yet"; }
+  function ctlState(v) { return Object.prototype.hasOwnProperty.call(CTL_STATES, v) ? CTL_STATES[v] : "Unknown"; }
+  // A value from the database as plain text, cut so that an odd one cannot fill the page.
+  function ctlRaw(v) {
+    if (v === null || v === undefined) return "nothing";
+    var text = typeof v === "string" ? v : JSON.stringify(v);
+    return text.length > 80 ? text.slice(0, 80) + "…" : text;
+  }
+  function ctlValue(kind, v) {
+    var num = typeof v === "number" && isFinite(v);
+    if (kind === "usd" && num) return "$" + v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    if (kind === "pct" && num) return v + "%";
+    if (kind === "count" && num) return String(v);
+    if (kind === "ratio" && num) return v + " to 1";
+    if (kind === "time" && typeof v === "string" && /^\d\d:\d\d$/.test(v)) return v + " New York time";
+    return ctlRaw(v);
+  }
+  function ctlLimitOf(key) {
+    for (var i = 0; i < CTL_LIMITS.length; i++) if (CTL_LIMITS[i][0] === key) return CTL_LIMITS[i];
+    return null;
+  }
+  // Who made a change: "dashboard:<user id>", "telegram:<user id>", "amit:sql", or the engine's job name.
+  function ctlActor(actor, me) {
+    if (typeof actor !== "string" || !actor) return "unknown";
+    var at = actor.indexOf(":"), kind = at > 0 ? actor.slice(0, at) : "", who = at > 0 ? actor.slice(at + 1) : "";
+    if (kind === "dashboard") return me && who === me ? "you, on the dashboard" : "dashboard login " + who.slice(0, 8);
+    if (kind === "telegram") return "Telegram user " + who.slice(0, 20);
+    return actor.slice(0, 60);
+  }
+  // One audit_log row as a sentence.
+  function ctlChange(row) {
+    var limit = row.table_name === "limits" ? ctlLimitOf(row.key) : null;
+    var show = function (v) {
+      if (row.table_name === "controls") return typeof v === "string" ? ctlState(v).toLowerCase() : ctlRaw(v);
+      return limit ? ctlValue(limit[2], v) : ctlRaw(v);
+    };
+    var what = row.table_name === "controls" ? "Trading"
+      : row.table_name === "limits" ? "Limit: " + (limit ? limit[1] : ctlRaw(row.key))
+      : ctlRaw(row.table_name) + " " + ctlRaw(row.key);
+    if (row.old === null || row.old === undefined) return what + " set to " + show(row.new);
+    return what + " changed from " + show(row.old) + " to " + show(row.new);
+  }
+  // CTL-MATH-END
+
+  var CTL_AUDIT_MAX = 50;       // audit rows read at most, newest first
+  var CTL_PARTS = ["state", "limits", "audit"];
+  var CTL_COMMANDS = ["pause", "resume", "kill"];
+  var ctlNo = 0;                // a newer read (Reload, another login) makes an older one's answer be ignored
+  var ctlNow = null;            // the trading state on screen, or null
+  var ctlBusy = false;          // a button's request is on its way
+  var ctlAsked = null;          // the command waiting for its confirm step
+  var KILL_BY_HAND = " Treat open positions as NOT being closed: send /kill in the Telegram group, or start \"Engine: kill\" in the repository's Actions tab.";
+
+  function ctlButtons() {
+    CTL_COMMANDS.forEach(function (c) { $("ctl-" + c).disabled = ctlBusy || !ctlAllowed(c, ctlNow); });
+  }
+  function ctlHideConfirm() { ctlAsked = null; show("ctl-confirm", false); }
+  function clearControls() {
+    ctlNo++;
+    ctlNow = null;   // ctlBusy is left alone: only the command that set it clears it (review #35, L1)
+    ctlHideConfirm(); ctlButtons();
+    say("ctl-action-msg", "");
+    CTL_PARTS.forEach(function (part) {
+      show("ctl-" + part + "-empty", false); show("ctl-" + part + "-error", false);
+    });
+    show("ctl-state-list", false); show("ctl-audit-note", false);
+    ["mode", "trading", "reason", "changed"].forEach(function (k) { $("ctl-" + k).textContent = ""; });
+    $("ctl-limits-list").replaceChildren(); $("ctl-audit-list").replaceChildren();
+  }
+  function ctlError(part, what) {
+    if (part === "state") { show("ctl-state-list", false); ctlNow = null; ctlHideConfirm(); ctlButtons(); }
+    var e = $("ctl-" + part + "-error");
+    e.textContent = "Could not read " + what + ". Use Reload to try again.";
+    e.hidden = false;
+  }
+
+  async function loadCtlState(no) {
+    var r = await sb.from("controls").select("trading_state, state_reason, mode_reported, updated_at, updated_by")
+      .eq("desk_id", deskId).limit(1);
+    if (no !== ctlNo) return;
+    if (r.error) return ctlError("state", "the trading state");
+    if (!r.data.length) return show("ctl-state-empty", true);
+    var c = r.data[0];
+    ctlNow = typeof c.trading_state === "string" ? c.trading_state : null;
+    $("ctl-mode").textContent = ctlMode(c.mode_reported);
+    $("ctl-trading").textContent = ctlState(c.trading_state);
+    $("ctl-reason").textContent = ctlRaw(c.state_reason === null ? "none given" : c.state_reason);
+    $("ctl-changed").textContent = (nyTime(c.updated_at) || "time not recorded") + ", by " + ctlActor(c.updated_by, shownFor);
+    show("ctl-state-list", true);
+    ctlButtons();
+  }
+
+  async function loadCtlLimits(no) {
+    var r = await sb.from("limits").select("key, value").eq("desk_id", deskId).order("key").limit(100);
+    if (no !== ctlNo) return;
+    if (r.error) return ctlError("limits", "the working limits");
+    if (!r.data.length) return show("ctl-limits-empty", true);
+    var have = {};
+    r.data.forEach(function (row) { have[row.key] = row; });
+    var list = $("ctl-limits-list");
+    function line(label, text) {
+      var div = make("div");
+      div.appendChild(make("dt", null, label)); div.appendChild(make("dd", null, text));
+      list.appendChild(div);
+    }
+    CTL_LIMITS.forEach(function (l) {
+      line(l[1], have[l[0]] ? ctlValue(l[2], have[l[0]].value) : "not set");
+    });
+    // A limit the page does not know is still shown, as it is stored.
+    r.data.forEach(function (row) { if (!ctlLimitOf(row.key)) line(ctlRaw(row.key), ctlRaw(row.value)); });
+  }
+
+  async function loadCtlAudit(no) {
+    var r = await sb.from("audit_log").select("id, at, actor, table_name, key, old, new")
+      .eq("desk_id", deskId).order("id", { ascending: false }).limit(CTL_AUDIT_MAX);
+    if (no !== ctlNo) return;
+    if (r.error) return ctlError("audit", "the audit log");
+    if (!r.data.length) return show("ctl-audit-empty", true);
+    var list = $("ctl-audit-list");
+    r.data.forEach(function (row) {
+      var li = make("li");
+      li.appendChild(make("div", "meta", (nyTime(row.at) || "time not recorded") + ", by " + ctlActor(row.actor, shownFor)));
+      li.appendChild(make("div", null, ctlChange(row)));
+      list.appendChild(li);
+    });
+    if (r.data.length >= CTL_AUDIT_MAX) {
+      $("ctl-audit-note").textContent = "Only the newest " + CTL_AUDIT_MAX + " changes are shown.";
+      show("ctl-audit-note", true);
+    }
+  }
+
+  async function loadControls() {
+    clearControls();
+    if (!deskId) return;
+    var no = ctlNo;
+    var btn = $("ctl-reload"); btn.disabled = true;
+    function guard(job, part, what) {
+      return job.catch(function () { if (no === ctlNo) ctlError(part, what); });
+    }
+    await Promise.all([guard(loadCtlState(no), "state", "the trading state"),
+                       guard(loadCtlLimits(no), "limits", "the working limits"),
+                       guard(loadCtlAudit(no), "audit", "the audit log")]);
+    if (no === ctlNo) btn.disabled = ctlBusy;
+  }
+
+  // Pause or resume: the database function checks the login, the desk and the state itself.
+  async function ctlSet(command) {
+    var r = await sb.rpc("desk_set_state", { p_desk_id: deskId, p_command: command });
+    if (r.error || !r.data || typeof r.data.trading_state !== "string") {
+      return ["Not changed: the database refused. Use Reload to see the trading state.", "bad"];
+    }
+    if (r.data.changed !== true) {
+      return ["Nothing changed: trading is " + ctlState(r.data.trading_state).toLowerCase() + ".", "bad"];
+    }
+    return ["Trading is now " + ctlState(r.data.trading_state).toLowerCase() + ".", "good"];
+  }
+
+  // Kill: the function sets the state and starts the workflow that closes the positions. If the function cannot
+  // be reached, the state is still set here, so that no new entry is placed, and the page says what is left to do.
+  async function ctlKill() {
+    var k = null;
+    try { k = await sb.functions.invoke("dashboard-kill", { body: { desk_id: deskId } }); } catch (e) { k = null; }
+    if (k && !k.error && k.data && k.data.trading_state === "killed") {
+      if (k.data.workflow === "started") {
+        return ["Trading is killed. The kill workflow was started: it closes every open position.", "good"];
+      }
+      return ["Trading is killed, so no new entry is placed, but the kill workflow was NOT started." + KILL_BY_HAND, "bad"];
+    }
+    var r = null;
+    try { r = await sb.rpc("desk_set_state", { p_desk_id: deskId, p_command: "kill" }); } catch (e) { r = null; }
+    if (r && !r.error && r.data && r.data.trading_state === "killed") {
+      return ["Trading is killed, so no new entry is placed, but the kill function did not answer, so the kill workflow may not have been started." + KILL_BY_HAND, "bad"];
+    }
+    return ["Kill failed: the trading state may not have changed." + KILL_BY_HAND, "bad"];
+  }
+
+  async function ctlRun(command) {
+    if (ctlBusy || !deskId || !ctlAllowed(command, ctlNow)) return;
+    var desk = deskId, who = shownFor;
+    ctlHideConfirm();
+    ctlBusy = true; ctlButtons();
+    $("ctl-reload").disabled = true;   // a reload now would switch the buttons back on under the running command
+    say("ctl-action-msg", "Working…");
+    var said;
+    try { said = command === "kill" ? await ctlKill() : await ctlSet(command); }
+    catch (e) { said = ["No answer: the trading state may not have changed. Use Reload to see it.", "bad"]; }
+    ctlBusy = false; ctlButtons();
+    if (desk !== deskId || who !== shownFor) return;   // another login since: its own read is on screen
+    await loadControls();
+    if (desk !== deskId || who !== shownFor) return;
+    say("ctl-action-msg", said[0], said[1]);
+  }
+
+  // Kill and resume ask once more before anything is sent. Pause only ever stops new entries, so it does not.
+  function ctlAsk(command) {
+    if (ctlBusy || !ctlAllowed(command, ctlNow)) return;
+    ctlAsked = command;
+    say("ctl-action-msg", "");
+    if (command === "kill") {
+      $("ctl-confirm-text").textContent = "Kill stops all new entries and closes every open position at the market, within about two minutes. Trading stays off until someone resumes it.";
+      $("ctl-confirm-yes").textContent = "Yes, kill now";
+    } else {
+      $("ctl-confirm-text").textContent = "Resume turns trading on: the next run may place orders." +
+        (ctlNow === "killed" ? " The desk was killed: check the Alpaca account first." : "");
+      $("ctl-confirm-yes").textContent = "Yes, resume trading";
+    }
+    show("ctl-confirm", true);
+  }
+
+  $("ctl-reload").addEventListener("click", function () { if (!ctlBusy) loadControls(); });
+  $("ctl-pause").addEventListener("click", function () { ctlHideConfirm(); ctlRun("pause"); });
+  $("ctl-resume").addEventListener("click", function () { ctlAsk("resume"); });
+  $("ctl-kill").addEventListener("click", function () { ctlAsk("kill"); });
+  $("ctl-confirm-no").addEventListener("click", ctlHideConfirm);
+  $("ctl-confirm-yes").addEventListener("click", function () { if (ctlAsked) ctlRun(ctlAsked); });
+
   function showLoggedOut() {
     shownFor = null;
     deskId = null;
     clearResearch();
     clearPerformance();
+    clearControls();
     show("loading", false); show("app", false); show("login-form", true);
     show("password-form", false); show("desk", false); show("not-member", false);
   }
 
   // The access rules (supabase/migrations/0002_access_rules.sql) return only this login's own
-  // desk_members rows and the desks it belongs to. Nothing else is read and nothing is written.
+  // desk_members rows and the desks it belongs to. Nothing is written here.
   async function showLoggedIn(session) {
     if (shownFor === session.user.id) return;
     shownFor = session.user.id;
-    deskId = null; clearResearch(); clearPerformance();
+    deskId = null; clearResearch(); clearPerformance(); clearControls();
     show("loading", false); show("login-form", false); show("app", true);
     show("password-toggle", true);
     $("who").textContent = session.user.email || "";
@@ -750,6 +1041,7 @@
     pickSection();
     loadResearch();
     loadPerformance();
+    loadControls();
   }
 
   // A failed read lets the next auth event (a token refresh) try again.
